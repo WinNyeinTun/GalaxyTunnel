@@ -690,7 +690,7 @@ private fun CustomProtocolBuilderCard(
                             val selected = draft.protocol == proto
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) GalaxyBlueDeep else colors.surfaceElevated,
+                                color = if (selected) colors.accentPrimary else colors.surfaceElevated,
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
@@ -699,7 +699,7 @@ private fun CustomProtocolBuilderCard(
                             ) {
                                 Text(
                                     text = proto.label,
-                                    color = if (selected) Color.White else colors.textSecondary,
+                                    color = if (selected) colors.onAccentPrimary else colors.textSecondary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     textAlign = TextAlign.Center,
@@ -947,8 +947,8 @@ private fun CustomProtocolBuilderCard(
                             onClick = onBuildUri,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = GalaxyBlueDeep,
-                                contentColor = Color.White,
+                                containerColor = colors.accentPrimary,
+                                contentColor = colors.onAccentPrimary,
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -1158,10 +1158,13 @@ private fun QrScanDialog(
                             )
                             Button(
                                 onClick = onRequestCameraPermission,
-                                colors = ButtonDefaults.buttonColors(containerColor = GalaxyBlueDeep),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accentPrimary,
+                                    contentColor = colors.onAccentPrimary,
+                                ),
                                 shape = RoundedCornerShape(10.dp),
                             ) {
-                                Text(copy.qrGrantCameraBtn, color = Color.White, fontSize = 12.sp)
+                                Text(copy.qrGrantCameraBtn, color = colors.onAccentPrimary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -1182,7 +1185,10 @@ private fun QrScanDialog(
                     Button(
                         onClick = onPickQrImage,
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GalaxyBlueDeep),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentPrimary,
+                            contentColor = colors.onAccentPrimary,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
@@ -1191,11 +1197,11 @@ private fun QrScanDialog(
                         Icon(
                             imageVector = Icons.Filled.Image,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = colors.onAccentPrimary,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(copy.qrImageBtn, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(copy.qrImageBtn, color = colors.onAccentPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = onDismiss,

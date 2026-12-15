@@ -591,9 +591,9 @@ private fun SidebarNavItem(
 ) {
     val colors = GalaxyTheme.colors
     val activeBg = if (colors.isDark) {
-        Color(0xA6272724)
+        colors.surfaceElevated
     } else {
-        colors.accentBlue.copy(alpha = 0.12f)
+        colors.surfaceElevated
     }
 
     Row(

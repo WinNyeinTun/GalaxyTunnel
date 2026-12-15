@@ -832,10 +832,10 @@ private fun SplitTunnelAppPickerDialog(
                                         modifier = Modifier
                                             .size(20.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (checked) colors.accentBlue else colors.surfaceElevated)
+                                            .background(if (checked) colors.accentPrimary else colors.surfaceElevated)
                                             .border(
                                                 width = 1.dp,
-                                                color = if (checked) colors.accentBlue else colors.border,
+                                                color = if (checked) colors.accentPrimary else colors.border,
                                                 shape = RoundedCornerShape(6.dp),
                                             ),
                                         contentAlignment = Alignment.Center,
@@ -844,7 +844,7 @@ private fun SplitTunnelAppPickerDialog(
                                             Icon(
                                                 imageVector = Icons.Filled.Check,
                                                 contentDescription = null,
-                                                tint = Color.White,
+                                                tint = colors.onAccentPrimary,
                                                 modifier = Modifier.size(14.dp),
                                             )
                                         }
@@ -891,7 +891,10 @@ private fun SplitTunnelAppPickerDialog(
                     Button(
                         onClick = { onSave(workingSelection) },
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GalaxyBlueDeep),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentPrimary,
+                            contentColor = colors.onAccentPrimary,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
@@ -899,7 +902,7 @@ private fun SplitTunnelAppPickerDialog(
                     ) {
                         Text(
                             text = copy.saveSelectionBtn,
-                            color = Color.White,
+                            color = colors.onAccentPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )

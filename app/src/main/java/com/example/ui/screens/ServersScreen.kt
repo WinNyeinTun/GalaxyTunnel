@@ -468,7 +468,7 @@ private fun VpnConnectionHudCard(
     val ringBorderColor = when (state.vpnState) {
         VpnConnectionState.CONNECTED -> colors.accentEmerald
         VpnConnectionState.CONNECTING -> colors.accentAmber
-        VpnConnectionState.DISCONNECTED -> if (colors.isDark) Color(0xFF323E52) else Color(0xFF94A3B8)
+        VpnConnectionState.DISCONNECTED -> if (colors.isDark) Color(0xFF2E2E35) else Color(0xFFD4D4D8)
     }
     val statusColor = when (state.vpnState) {
         VpnConnectionState.CONNECTED -> colors.accentEmerald

@@ -149,7 +149,7 @@ fun ConnectionLogsScreen(
                             val active = state.logFilter == filter
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (active) GalaxyBlueDeep else colors.surfaceElevated,
+                                color = if (active) colors.accentPrimary else colors.surfaceElevated,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { onSelectFilter(filter) }
@@ -157,7 +157,7 @@ fun ConnectionLogsScreen(
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (active) Color.White else colors.textSecondary,
+                                    color = if (active) colors.onAccentPrimary else colors.textSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),

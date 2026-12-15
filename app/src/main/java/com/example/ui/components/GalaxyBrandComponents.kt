@@ -1,12 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -18,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,10 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,15 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -75,13 +60,7 @@ import com.example.i18n.GalaxyCopy
 import com.example.model.ServerHealth
 import com.example.model.ServerNode
 import com.example.ui.theme.FiraCodeFontFamily
-import com.example.ui.theme.GalaxyBlueDeep
-import com.example.ui.theme.GalaxyCyan
-import com.example.ui.theme.GalaxyLightNeonPalettes
-import com.example.ui.theme.GalaxyNeonPalettes
 import com.example.ui.theme.GalaxyTheme
-import com.example.ui.theme.NeonPalette
-import kotlin.math.abs
 
 /**
  * Galaxy Tunnel exact GT concentric cyan rings brand badge (used in header, sidebar, and about).
@@ -101,7 +80,7 @@ fun GalaxyRocketBadge(
             .background(Color.Black)
             .border(
                 width = 1.dp,
-                color = GalaxyCyan.copy(alpha = 0.40f),
+                color = GalaxyTheme.colors.border,
                 shape = shape,
             ),
         contentAlignment = Alignment.Center,
@@ -201,20 +180,20 @@ fun GalaxyCompactSwitch(
 ) {
     val colors = GalaxyTheme.colors
     val trackColor by animateColorAsState(
-        targetValue = if (checked) GalaxyBlueDeep else colors.surfaceElevated,
+        targetValue = if (checked) colors.accentPrimary else colors.surfaceElevated,
         animationSpec = tween(180),
         label = "switch_track",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (checked) GalaxyBlueDeep else colors.border,
+        targetValue = if (checked) colors.accentPrimary else colors.border,
         animationSpec = tween(180),
         label = "switch_border",
     )
     val thumbColor by animateColorAsState(
         targetValue = when {
-            checked -> Color.White
-            colors.isDark -> Color(0xFFA8A29E)
-            else -> Color(0xFF475569)
+            checked -> colors.onAccentPrimary
+            colors.isDark -> Color(0xFF9A9AA3)
+            else -> Color(0xFF6E6E77)
         },
         animationSpec = tween(180),
         label = "switch_thumb",
@@ -256,13 +235,6 @@ fun GalaxyCompactSwitch(
     }
 }
 
-fun paletteForServer(server: ServerNode, fallbackIndex: Int, isDark: Boolean): NeonPalette {
-    val palettes = if (isDark) GalaxyNeonPalettes else GalaxyLightNeonPalettes
-    val seed = server.id.ifBlank { server.config.ifBlank { fallbackIndex.toString() } }
-    val idx = abs(seed.hashCode()) % palettes.size
-    return palettes[idx]
-}
-
 /**
  * Clean, single-accent Server Card designed for Slate/Charcoal Dark & Crisp Light themes.
  * Uses calm surface elevation + subtle soft cyan highlight only for the selected server,
@@ -282,12 +254,12 @@ fun NeonServerCard(
     val shape = RoundedCornerShape(12.dp)
 
     val cardBg = if (isActive) {
-        if (colors.isDark) colors.surfaceElevated else colors.accentSky.copy(alpha = 0.08f)
+        if (colors.isDark) colors.surfaceElevated else Color(0xFFFFFFFF)
     } else {
         colors.bgSecondary
     }
     val cardBorderColor = if (isActive) {
-        colors.accentSky.copy(alpha = if (colors.isDark) 0.58f else 0.70f)
+        colors.accentPrimary.copy(alpha = if (colors.isDark) 0.48f else 0.72f)
     } else {
         colors.border
     }
