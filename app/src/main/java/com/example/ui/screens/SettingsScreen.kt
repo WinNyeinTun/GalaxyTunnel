@@ -83,6 +83,8 @@ import com.example.model.DomainStrategy
 import com.example.model.InstalledAppInfo
 import com.example.model.SplitTunnelMode
 import androidx.compose.foundation.border
+import com.example.ui.components.GalaxyCompactSwitch
+import com.example.ui.components.GalaxyCompactTextField
 import com.example.ui.theme.GalaxyBlueDeep
 import com.example.ui.theme.GalaxyTheme
 import com.example.viewmodel.GalaxyUiState
@@ -119,18 +121,18 @@ fun SettingsScreenFull(
         modifier = modifier
             .fillMaxSize()
             .testTag("settings_screen_list"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "settings_header") {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = copy.settingsTitle,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,
                     color = colors.textPrimary,
                 )
@@ -144,21 +146,21 @@ fun SettingsScreenFull(
 
         item(key = "settings_main_card") {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = colors.bgSecondary,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.padding(13.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     // 1. Connection Mode
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         SettingsSectionTitle(Icons.Filled.Hub, colors.accentIndigo, copy.connModeLabel)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SettingsChoiceButton(
                                 label = copy.vpnModeBtn,
@@ -265,25 +267,33 @@ fun SettingsScreenFull(
                     HorizontalDivider(color = colors.border)
 
                     // 4. Split Tunneling (App Filter)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SettingsSectionTitle(Icons.Filled.FilterAlt, colors.accentEmerald, copy.splitTunnelLabel)
-                            TextButton(
-                                onClick = {
-                                    onLoadInstalledApps()
-                                    showAppPicker = true
-                                },
-                                modifier = Modifier.testTag("open_app_selector_button"),
+                            Box(modifier = Modifier.weight(1f)) {
+                                SettingsSectionTitle(Icons.Filled.FilterAlt, colors.accentEmerald, copy.splitTunnelLabel)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = colors.accentBlue.copy(alpha = 0.12f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        onLoadInstalledApps()
+                                        showAppPicker = true
+                                    }
+                                    .testTag("open_app_selector_button"),
                             ) {
                                 Text(
                                     text = copy.selectAppsBtn,
                                     color = colors.accentBlue,
-                                    fontSize = 11.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 )
                             }
                         }
@@ -483,20 +493,22 @@ private fun SettingsSectionTitle(
     val colors = GalaxyTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(14.dp),
         )
         Text(
             text = label.uppercase(),
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.9.sp,
+            letterSpacing = 0.7.sp,
             color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -513,19 +525,19 @@ private fun SettingsChoiceButton(
 ) {
     val colors = GalaxyTheme.colors
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (selected) activeColor.copy(alpha = 0.12f) else Color.Transparent,
         border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
+            width = if (selected) 1.4.dp else 1.dp,
             color = if (selected) activeColor else colors.border,
         ),
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 7.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -534,14 +546,15 @@ private fun SettingsChoiceButton(
                     imageVector = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(14.dp),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
             }
             Text(
                 text = label,
                 color = if (selected) activeColor else colors.textPrimary,
-                fontSize = 11.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -563,19 +576,19 @@ private fun <T> SettingsDropdownSelector(
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = colors.surfaceElevated,
             border = BorderStroke(1.dp, colors.border),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(testTag)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .clickable { expanded = true },
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -588,13 +601,13 @@ private fun <T> SettingsDropdownSelector(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp),
+                        .padding(end = 6.dp),
                 )
                 Icon(
                     imageVector = Icons.Filled.ExpandMore,
                     contentDescription = null,
                     tint = colors.textSecondary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
@@ -632,38 +645,19 @@ private fun SettingsLabeledInput(
     testTag: String,
 ) {
     val colors = GalaxyTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.ExtraBold,
             color = colors.textSecondary,
         )
-        OutlinedTextField(
+        GalaxyCompactTextField(
             value = value,
             onValueChange = onValueChange,
-            placeholder = {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary.copy(alpha = 0.65f),
-                )
-            },
+            placeholder = placeholder,
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary),
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-                cursorColor = colors.accentBlue,
-                focusedContainerColor = colors.surfaceElevated,
-                unfocusedContainerColor = colors.surfaceElevated,
-                focusedBorderColor = colors.accentBlue,
-                unfocusedBorderColor = colors.border,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(testTag),
+            modifier = Modifier.testTag(testTag),
         )
     }
 }
@@ -678,14 +672,18 @@ private fun SettingsSwitchRow(
 ) {
     val colors = GalaxyTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp),
+                .padding(end = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             Text(
                 text = title,
@@ -698,19 +696,12 @@ private fun SettingsSwitchRow(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Normal,
                 color = colors.textSecondary,
-                lineHeight = 14.sp,
+                lineHeight = 13.5.sp,
             )
         }
-        Switch(
+        GalaxyCompactSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = GalaxyBlueDeep,
-                uncheckedThumbColor = if (colors.isDark) Color(0xFFA8A29E) else Color(0xFF475569),
-                uncheckedTrackColor = colors.surfaceElevated,
-                uncheckedBorderColor = colors.border,
-            ),
             modifier = Modifier.testTag(testTag),
         )
     }
@@ -778,40 +769,22 @@ private fun SplitTunnelAppPickerDialog(
                 }
                 HorizontalDivider(color = colors.border)
 
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    placeholder = {
-                        Text(
-                            text = copy.searchAppsPlaceholder,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = null,
-                            tint = colors.textSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = colors.textPrimary,
-                        unfocusedTextColor = colors.textPrimary,
-                        cursorColor = colors.accentBlue,
-                        focusedContainerColor = colors.surfaceElevated,
-                        unfocusedContainerColor = colors.surfaceElevated,
-                        focusedBorderColor = colors.accentBlue,
-                        unfocusedBorderColor = colors.border,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp)
-                        .testTag("split_tunnel_app_search"),
-                )
+                Box(modifier = Modifier.padding(10.dp)) {
+                    GalaxyCompactTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        placeholder = copy.searchAppsPlaceholder,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = colors.textSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        modifier = Modifier.testTag("split_tunnel_app_search"),
+                    )
+                }
 
                 HorizontalDivider(color = colors.border)
 

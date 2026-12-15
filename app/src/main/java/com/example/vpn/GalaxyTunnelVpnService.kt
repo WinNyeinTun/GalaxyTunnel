@@ -4,12 +4,15 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
@@ -53,12 +56,43 @@ class GalaxyTunnelVpnService : VpnService() {
     @Volatile
     private var currentSnapshot: VpnRuntimeSnapshot = VpnRuntimeSnapshot()
 
+    @Volatile
+    private var isUiVisible: Boolean = true
+
+    @Volatile
+    private var sessionStartedAtMs: Long = 0L
+
     private var currentServerName: String = ""
     private var currentModeLabel: String = "VPN"
+
+    private val uiVisibilityReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != VpnIpc.ACTION_UI_VISIBILITY) return
+            val visible = intent.getBooleanExtra(VpnIpc.EXTRA_UI_VISIBLE, true)
+            val becameVisible = !isUiVisible && visible
+            isUiVisible = visible
+            if (becameVisible && currentSnapshot.state == VpnConnectionState.CONNECTED) {
+                val nowSec = if (sessionStartedAtMs > 0L) {
+                    ((System.currentTimeMillis() - sessionStartedAtMs) / 1000L).coerceAtLeast(0L)
+                } else {
+                    currentSnapshot.durationSeconds
+                }
+                val synced = currentSnapshot.copy(durationSeconds = nowSec)
+                currentSnapshot = synced
+                broadcastState(synced)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        ContextCompat.registerReceiver(
+            this,
+            uiVisibilityReceiver,
+            IntentFilter(VpnIpc.ACTION_UI_VISIBILITY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -334,16 +368,34 @@ class GalaxyTunnelVpnService : VpnService() {
     private fun startTelemetryLoop(controller: CoreController) {
         telemetryJob?.cancel()
         telemetryJob = serviceScope.launch {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
             val startedAtMs = System.currentTimeMillis()
+            sessionStartedAtMs = startedAtMs
             var lastPollMs = startedAtMs
-            var tickCount = 0
+            var lastNotifContent = ""
+            var notifCounter = 0
 
             while (isActive && controller.isRunning) {
-                delay(1000L)
+                val screenOn = try {
+                    powerManager?.isInteractive != false
+                } catch (_: Exception) {
+                    true
+                }
+
+                // 1. Screen OFF: zero stats polling, zero broadcasts, zero notification churn
+                if (!screenOn) {
+                    delay(10_000L)
+                    lastPollMs = System.currentTimeMillis()
+                    continue
+                }
+
+                // 2. Adaptive polling cadence: 2s when UI is open, 5s when minimized in background
+                val pollDelayMs = if (isUiVisible) 2_000L else 5_000L
+                delay(pollDelayMs)
                 if (!isActive || !controller.isRunning) break
 
                 val nowMs = System.currentTimeMillis()
-                val deltaSec = ((nowMs - lastPollMs).coerceAtLeast(250L)) / 1000.0
+                val deltaSec = ((nowMs - lastPollMs).coerceAtLeast(500L)) / 1000.0
                 lastPollMs = nowMs
 
                 val statsRaw = try {
@@ -365,14 +417,25 @@ class GalaxyTunnelVpnService : VpnService() {
                     totalDownBytes = currentSnapshot.totalDownBytes + downDelta,
                     totalUpBytes = currentSnapshot.totalUpBytes + upDelta,
                 )
-                updateAndBroadcastState(updated)
+                currentSnapshot = updated
 
-                tickCount++
-                if (tickCount % 2 == 0) {
-                    updateNotification(
-                        title = "Galaxy Tunnel · $currentServerName",
-                        content = "$currentModeLabel · ⬇ ${formatSpeed(downRate)} · ⬆ ${formatSpeed(upRate)}",
-                    )
+                // Only wake UI process with IPC broadcast when UI is actually visible on screen
+                if (isUiVisible) {
+                    broadcastState(updated)
+                }
+
+                // Update status bar notification sparingly & skip identical text to avoid SystemUI CPU churn
+                notifCounter++
+                val shouldUpdateNotif = !isUiVisible || notifCounter % 2 == 0
+                if (shouldUpdateNotif) {
+                    val content = "$currentModeLabel · ⬇ ${formatSpeed(downRate)} · ⬆ ${formatSpeed(upRate)}"
+                    if (content != lastNotifContent) {
+                        lastNotifContent = content
+                        updateNotification(
+                            title = "Galaxy Tunnel · $currentServerName",
+                            content = content,
+                        )
+                    }
                 }
             }
         }
@@ -479,6 +542,11 @@ class GalaxyTunnelVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(uiVisibilityReceiver)
+        } catch (_: Exception) {
+        }
+        sessionStartedAtMs = 0L
         teardownCoreAndTun()
         updateAndBroadcastState(VpnRuntimeSnapshot(state = VpnConnectionState.DISCONNECTED))
         serviceScope.cancel()

@@ -23,9 +23,9 @@ enum class AppThemeMode(val key: String) {
 }
 
 enum class AppFontSize(val key: String, val scale: Float) {
-    SMALL("small", 0.90f),
+    SMALL("small", 0.85f),
     MEDIUM("medium", 1.00f),
-    LARGE("large", 1.12f),
+    LARGE("large", 1.15f),
     ;
 
     companion object {

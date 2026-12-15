@@ -14,7 +14,8 @@ object XrayConfigGenerator {
 
     const val LOCAL_SOCKS_PORT = 10808
     const val LOCAL_HTTP_PORT = 10809
-    const val TUN_MTU = 1500
+    // 1420 avoids cellular/LTE IP fragmentation & reassembly CPU overhead
+    const val TUN_MTU = 1420
 
     /**
      * Generates a complete Xray-core JSON configuration for live VPN or local Proxy tunneling.
@@ -31,7 +32,7 @@ object XrayConfigGenerator {
             root.put(
                 "log",
                 JSONObject().apply {
-                    put("loglevel", "warning")
+                    put("loglevel", "error")
                 },
             )
             root.put("stats", JSONObject())
@@ -107,12 +108,13 @@ object XrayConfigGenerator {
                     put(
                         "8",
                         JSONObject().apply {
-                            put("connIdle", 300)
+                            put("connIdle", 120)
                             put("downlinkOnly", 1)
                             put("handshake", 4)
                             put("uplinkOnly", 1)
-                            put("statsUserUplink", true)
-                            put("statsUserDownlink", true)
+                            put("bufferSize", 4)
+                            put("statsUserUplink", false)
+                            put("statsUserDownlink", false)
                         },
                     )
                 },
@@ -133,9 +135,8 @@ object XrayConfigGenerator {
             put("destOverride", JSONArray().apply {
                 put("http")
                 put("tls")
-                put("quic")
             })
-            put("routeOnly", false)
+            put("routeOnly", true)
         }
 
         return JSONArray().apply {
@@ -155,41 +156,41 @@ object XrayConfigGenerator {
                         put("sniffing", JSONObject(sniffingObj.toString()))
                     },
                 )
+            } else {
+                put(
+                    JSONObject().apply {
+                        put("tag", "socks")
+                        put("listen", "127.0.0.1")
+                        put("port", LOCAL_SOCKS_PORT)
+                        put("protocol", "socks")
+                        put(
+                            "settings",
+                            JSONObject().apply {
+                                put("auth", "noauth")
+                                put("udp", true)
+                                put("userLevel", 8)
+                            },
+                        )
+                        put("sniffing", JSONObject(sniffingObj.toString()))
+                    },
+                )
+
+                put(
+                    JSONObject().apply {
+                        put("tag", "http")
+                        put("listen", "127.0.0.1")
+                        put("port", LOCAL_HTTP_PORT)
+                        put("protocol", "http")
+                        put(
+                            "settings",
+                            JSONObject().apply {
+                                put("userLevel", 8)
+                            },
+                        )
+                        put("sniffing", JSONObject(sniffingObj.toString()))
+                    },
+                )
             }
-
-            put(
-                JSONObject().apply {
-                    put("tag", "socks")
-                    put("listen", "127.0.0.1")
-                    put("port", LOCAL_SOCKS_PORT)
-                    put("protocol", "socks")
-                    put(
-                        "settings",
-                        JSONObject().apply {
-                            put("auth", "noauth")
-                            put("udp", true)
-                            put("userLevel", 8)
-                        },
-                    )
-                    put("sniffing", JSONObject(sniffingObj.toString()))
-                },
-            )
-
-            put(
-                JSONObject().apply {
-                    put("tag", "http")
-                    put("listen", "127.0.0.1")
-                    put("port", LOCAL_HTTP_PORT)
-                    put("protocol", "http")
-                    put(
-                        "settings",
-                        JSONObject().apply {
-                            put("userLevel", 8)
-                        },
-                    )
-                    put("sniffing", JSONObject(sniffingObj.toString()))
-                },
-            )
         }
     }
 
@@ -199,7 +200,7 @@ object XrayConfigGenerator {
         val directIps = parseDirectDnsIps(settings.directDns)
 
         servers.put(remoteDns)
-        if (directIps.isNotEmpty()) {
+        if (directIps.isNotEmpty() && settings.bypassMode != BypassMode.GLOBAL) {
             val directServer = JSONObject().apply {
                 put("address", directIps.first())
                 put("port", 53)
@@ -241,6 +242,8 @@ object XrayConfigGenerator {
             })
             put("servers", servers)
             put("queryStrategy", "UseIPv4")
+            put("disableCache", false)
+            put("disableFallbackIfMatch", true)
         }
     }
 

@@ -77,6 +77,7 @@ import com.example.i18n.GalaxyCopy
 import com.example.model.ServerNode
 import com.example.model.UpdateTone
 import com.example.model.VpnConnectionState
+import com.example.ui.components.GalaxyCompactTextField
 import com.example.ui.components.NeonServerCard
 import com.example.ui.theme.GalaxyBlue
 import com.example.ui.theme.GalaxyBlueDeep
@@ -104,8 +105,8 @@ fun ServersScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("servers_screen_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         // Offline banner
         if (!state.isOnline) {
@@ -229,31 +230,31 @@ fun ServersScreen(
                 label = "chevron_rotate",
             )
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = colors.bgSecondary,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("server_list_toggle_card")
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onToggleServerList),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
                             contentDescription = null,
                             tint = colors.accentBlue,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = copy.serverListLabel,
@@ -268,9 +269,9 @@ fun ServersScreen(
                             Text(
                                 text = "${state.servers.size} ${copy.nodesCountSuffix}",
                                 color = colors.accentBlue,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp),
                             )
                         }
                     }
@@ -279,7 +280,7 @@ fun ServersScreen(
                         contentDescription = stringResource(R.string.cd_toggle_server_list),
                         tint = colors.textSecondary,
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(18.dp)
                             .rotate(chevronRotation),
                     )
                 }
@@ -291,59 +292,44 @@ fun ServersScreen(
             item(key = "server_search_row") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
+                    GalaxyCompactTextField(
                         value = state.serverSearchQuery,
                         onValueChange = onSearchChange,
-                        placeholder = {
-                            Text(
-                                text = copy.searchServersPlaceholder,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                            )
-                        },
+                        placeholder = copy.searchServersPlaceholder,
+                        containerColor = colors.bgSecondary,
+                        cornerRadius = 11.dp,
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.Search,
                                 contentDescription = null,
                                 tint = colors.textSecondary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                         },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            cursorColor = colors.accentBlue,
-                            focusedContainerColor = colors.bgSecondary,
-                            unfocusedContainerColor = colors.bgSecondary,
-                            focusedBorderColor = colors.accentBlue,
-                            unfocusedBorderColor = colors.border,
-                        ),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("server_search_input"),
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(11.dp),
                         color = colors.surfaceElevated,
                         border = BorderStroke(1.dp, colors.border),
                     ) {
-                        IconButton(
-                            onClick = onManualUpdate,
-                            enabled = !state.isUpdatingServers,
+                        Box(
                             modifier = Modifier
-                                .size(52.dp)
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .clickable(enabled = !state.isUpdatingServers, onClick = onManualUpdate)
                                 .testTag("server_refresh_icon_button"),
+                            contentAlignment = Alignment.Center,
                         ) {
                             if (state.isUpdatingServers) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(15.dp),
                                     strokeWidth = 2.dp,
                                     color = colors.accentBlue,
                                 )
@@ -352,7 +338,7 @@ fun ServersScreen(
                                     imageVector = Icons.Filled.Refresh,
                                     contentDescription = stringResource(R.string.cd_refresh_servers),
                                     tint = colors.textPrimary,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(17.dp),
                                 )
                             }
                         }
@@ -413,26 +399,6 @@ private fun VpnConnectionHudCard(
     val isConnected = state.vpnState == VpnConnectionState.CONNECTED
     val isConnecting = state.vpnState == VpnConnectionState.CONNECTING
 
-    val infinite = rememberInfiniteTransition(label = "hud_pulse")
-    val pulseScale by infinite.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.38f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pulse_scale",
-    )
-    val pulseAlpha by infinite.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pulse_alpha",
-    )
-
     val ringBorderColor = when (state.vpnState) {
         VpnConnectionState.CONNECTED -> colors.accentEmerald
         VpnConnectionState.CONNECTING -> colors.accentAmber
@@ -450,7 +416,7 @@ private fun VpnConnectionHudCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         color = colors.bgSecondary,
         border = BorderStroke(1.dp, colors.border),
         shadowElevation = if (colors.isDark) 0.dp else 2.dp,
@@ -459,38 +425,31 @@ private fun VpnConnectionHudCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = copy.vpnConnectionTitle,
                 color = colors.textSecondary,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.6.sp,
+                letterSpacing = 1.4.sp,
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Power Button + Pulse Ring
+            // Power Button + Pulse Ring (animation only runs while connected)
             Box(
-                modifier = Modifier.size(132.dp),
+                modifier = Modifier.size(108.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isConnected) {
-                    Box(
-                        modifier = Modifier
-                            .size(104.dp)
-                            .scale(pulseScale)
-                            .alpha(pulseAlpha)
-                            .clip(CircleShape)
-                            .background(colors.accentEmerald.copy(alpha = 0.25f)),
-                    )
+                    ConnectedPulseRing(color = colors.accentEmerald)
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(104.dp)
+                        .size(88.dp)
                         .testTag("vpn_power_button")
                         .clip(CircleShape)
                         .background(
@@ -500,7 +459,7 @@ private fun VpnConnectionHudCard(
                                 colors.surfaceElevated
                             }
                         )
-                        .border(width = 4.dp, color = ringBorderColor, shape = CircleShape)
+                        .border(width = 3.5.dp, color = ringBorderColor, shape = CircleShape)
                         .clickable(onClick = onPowerClick),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -510,8 +469,8 @@ private fun VpnConnectionHudCard(
                     ) {
                         if (isConnecting) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(26.dp),
-                                strokeWidth = 2.8.dp,
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.4.dp,
                                 color = colors.accentAmber,
                             )
                         } else {
@@ -519,34 +478,34 @@ private fun VpnConnectionHudCard(
                                 imageVector = if (isConnected) Icons.Filled.Shield else Icons.Filled.PowerSettingsNew,
                                 contentDescription = stringResource(R.string.cd_vpn_power),
                                 tint = statusColor,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = statusLabel,
                             color = statusColor,
-                            fontSize = 8.5.sp,
+                            fontSize = 8.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 0.9.sp,
+                            letterSpacing = 0.8.sp,
                             maxLines = 1,
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = colors.border)
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(9.dp))
 
             Text(
                 text = copy.selectedServer,
                 color = colors.textSecondary,
-                fontSize = 9.sp,
+                fontSize = 8.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
+                letterSpacing = 1.1.sp,
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             val active = state.activeServer
             Text(
@@ -557,7 +516,7 @@ private fun VpnConnectionHudCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = if (active != null) {
                     buildString {
@@ -573,9 +532,9 @@ private fun VpnConnectionHudCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = colors.border)
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(9.dp))
 
             // Live Telemetry Strip: Duration | ⬇ DOWN | ⬆ UP
             Row(
@@ -606,6 +565,37 @@ private fun VpnConnectionHudCard(
             }
         }
     }
+}
+
+@Composable
+private fun ConnectedPulseRing(color: Color) {
+    val infinite = rememberInfiniteTransition(label = "hud_pulse")
+    val pulseScale by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.32f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulse_scale",
+    )
+    val pulseAlpha by infinite.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulse_alpha",
+    )
+    Box(
+        modifier = Modifier
+            .size(88.dp)
+            .scale(pulseScale)
+            .alpha(pulseAlpha)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.25f)),
+    )
 }
 
 @Composable
@@ -654,7 +644,7 @@ private fun ManualServerUpdateCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = colors.bgSecondary,
         border = BorderStroke(1.dp, colors.border),
         modifier = Modifier.fillMaxWidth(),
@@ -662,14 +652,14 @@ private fun ManualServerUpdateCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 11.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(colors.accentBlue.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -677,7 +667,7 @@ private fun ManualServerUpdateCard(
                     imageVector = Icons.Filled.CloudDownload,
                     contentDescription = null,
                     tint = colors.accentBlue,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
 
@@ -688,7 +678,7 @@ private fun ManualServerUpdateCard(
                     fontWeight = FontWeight.ExtraBold,
                     color = colors.textPrimary,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = state.serverUpdateStatus ?: copy.serverUpdateDefaultStatus,
                     style = MaterialTheme.typography.labelSmall,
@@ -699,38 +689,41 @@ private fun ManualServerUpdateCard(
                 )
             }
 
-            Button(
-                onClick = onManualUpdate,
-                enabled = !state.isUpdatingServers,
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GalaxyBlueDeep,
-                    contentColor = Color.White,
-                ),
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = if (state.isUpdatingServers) GalaxyBlueDeep.copy(alpha = 0.7f) else GalaxyBlueDeep,
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(enabled = !state.isUpdatingServers, onClick = onManualUpdate)
                     .testTag("manual_server_update_button"),
             ) {
-                if (state.isUpdatingServers) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (state.isUpdatingServers) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.8.dp,
+                            color = Color.White,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Text(
+                        text = if (state.isUpdatingServers) copy.updatingBtn else copy.updateBtn,
                         color = Color.White,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (state.isUpdatingServers) copy.updatingBtn else copy.updateBtn,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
             }
         }
     }

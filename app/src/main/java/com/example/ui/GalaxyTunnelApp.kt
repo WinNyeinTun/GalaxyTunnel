@@ -325,32 +325,33 @@ private fun GalaxyTopHeaderBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     IconButton(
                         onClick = onOpenDrawer,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .size(38.dp)
                             .testTag("open_sidebar_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Menu,
                             contentDescription = stringResource(R.string.cd_open_menu),
                             tint = colors.textPrimary,
+                            modifier = Modifier.size(21.dp),
                         )
                     }
-                    GalaxyRocketBadge(containerSize = 36.dp, iconSize = 32.dp, cornerRadius = 10.dp)
+                    GalaxyRocketBadge(containerSize = 30.dp, iconSize = 26.dp, cornerRadius = 8.dp)
                     Text(
                         text = copy.appTitle,
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp,
+                        fontSize = 15.5.sp,
                         color = colors.textPrimary,
                     )
                 }
@@ -358,9 +359,9 @@ private fun GalaxyTopHeaderBar(
                 // MY / EN Language Pill Toggle
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(colors.surfaceElevated)
-                        .padding(3.dp),
+                        .padding(2.5.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     LanguageTogglePill(
@@ -391,19 +392,19 @@ private fun LanguageTogglePill(
 ) {
     val colors = GalaxyTheme.colors
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         color = if (selected) colors.bgSecondary else Color.Transparent,
         shadowElevation = if (selected && !colors.isDark) 1.dp else 0.dp,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick),
     ) {
         Text(
             text = label,
             color = if (selected) colors.textPrimary else colors.textSecondary,
-            fontSize = 11.5.sp,
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
 }
@@ -661,9 +662,9 @@ private fun GalaxyBottomNavBar(
     )
 
     Surface(
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
         color = colors.bgSecondary.copy(alpha = 0.96f),
-        shadowElevation = 8.dp,
+        shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
@@ -671,7 +672,7 @@ private fun GalaxyBottomNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -682,23 +683,22 @@ private fun GalaxyBottomNavBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
                             .testTag("bottom_nav_${dest.name.lowercase()}")
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onSelect(dest) }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
                             tint = tint,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = label,
                             color = tint,
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )

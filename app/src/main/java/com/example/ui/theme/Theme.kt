@@ -120,11 +120,19 @@ fun GalaxyTunnelTheme(
 ) {
     val colorScheme = if (darkTheme) GalaxyDarkColorScheme else GalaxyLightColorScheme
     val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
+    val currentDensity = androidx.compose.ui.platform.LocalDensity.current
+    val effectiveDensity = androidx.compose.ui.unit.Density(
+        density = currentDensity.density,
+        fontScale = currentDensity.fontScale.coerceIn(0.85f, 1.15f) * fontScale,
+    )
 
-    CompositionLocalProvider(LocalGalaxyColors provides extendedColors) {
+    CompositionLocalProvider(
+        LocalGalaxyColors provides extendedColors,
+        androidx.compose.ui.platform.LocalDensity provides effectiveDensity,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = createGalaxyTypography(fontScale),
+            typography = createGalaxyTypography(1f),
             content = content,
         )
     }

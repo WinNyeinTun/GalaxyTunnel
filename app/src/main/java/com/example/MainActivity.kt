@@ -52,4 +52,22 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onStart() {
+        super.onStart()
+        notifyUiVisibility(true)
+    }
+
+    override fun onStop() {
+        notifyUiVisibility(false)
+        super.onStop()
+    }
+
+    private fun notifyUiVisibility(visible: Boolean) {
+        val intent = android.content.Intent(com.example.vpn.VpnIpc.ACTION_UI_VISIBILITY).apply {
+            setPackage(packageName)
+            putExtra(com.example.vpn.VpnIpc.EXTRA_UI_VISIBLE, visible)
+        }
+        sendBroadcast(intent)
+    }
 }

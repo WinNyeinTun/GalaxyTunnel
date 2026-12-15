@@ -39,6 +39,8 @@ object VpnIpc {
     const val ACTION_LOG_EVENT = "com.galaxytunnel.vpn.IPC_LOG_EVENT"
     const val ACTION_CORE_INFO = "com.galaxytunnel.vpn.IPC_CORE_INFO"
     const val ACTION_PING_RESULT = "com.galaxytunnel.vpn.IPC_PING_RESULT"
+    const val ACTION_UI_VISIBILITY = "com.galaxytunnel.vpn.IPC_UI_VISIBILITY"
+    const val EXTRA_UI_VISIBLE = "ui_visible"
 
     // State update extras
     const val EXTRA_STATE = "state"

@@ -753,11 +753,11 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            indicesToCheck.chunked(4).forEach { batch ->
+            indicesToCheck.chunked(2).forEach { batch ->
                 batch.map { idx ->
                     async {
                         val node = _uiState.value.servers.getOrNull(idx) ?: return@async
-                        val result = feedRepo.measureTcpLatency(node, timeoutMs = 2800)
+                        val result = feedRepo.measureTcpLatency(node, timeoutMs = 1800)
                         updateServerAt(idx) { it.copy(health = result.health, pingMs = result.pingMs) }
                     }
                 }.awaitAll()

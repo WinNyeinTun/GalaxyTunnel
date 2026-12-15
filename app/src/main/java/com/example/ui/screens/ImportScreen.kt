@@ -94,6 +94,7 @@ import com.example.model.BuilderProtocol
 import com.example.model.BuilderTransport
 import com.example.model.ProtocolBuilderDraft
 import com.example.model.ServerNode
+import com.example.ui.components.GalaxyCompactTextField
 import com.example.ui.theme.FiraCodeFontFamily
 import com.example.ui.theme.GalaxyAmber
 import com.example.ui.theme.GalaxyBlue
@@ -163,18 +164,18 @@ fun ImportConfigScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("import_screen_list"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         item(key = "import_header") {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = copy.importTitle,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,
                     color = colors.textPrimary,
                 )
@@ -189,12 +190,13 @@ fun ImportConfigScreen(
 
         // 3 Import Source Cards
         item(key = "import_actions") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ImportMethodCard(
                     icon = Icons.Filled.QrCodeScanner,
                     tint = colors.accentBlue,
                     title = copy.importQrTitle,
                     subtitle = copy.importQrDesc,
+                    horizontal = true,
                     onClick = {
                         hasCameraPermission = ContextCompat.checkSelfPermission(
                             context,
@@ -209,7 +211,7 @@ fun ImportConfigScreen(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ImportMethodCard(
                         icon = Icons.Filled.ContentPaste,
@@ -259,14 +261,14 @@ fun ImportConfigScreen(
         // Config URI(s) Multi-line Box
         item(key = "uri_input_card") {
             Surface(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = colors.bgSecondary,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
                         text = copy.configUrisTitle,
@@ -280,36 +282,17 @@ fun ImportConfigScreen(
                         fontWeight = FontWeight.Normal,
                         color = colors.textSecondary,
                     )
-                    OutlinedTextField(
+                    GalaxyCompactTextField(
                         value = state.importInputText,
                         onValueChange = onInputTextChange,
-                        placeholder = {
-                            Text(
-                                text = "vless://...\nvmess://...\ntrojan://...",
-                                fontFamily = FiraCodeFontFamily,
-                                fontSize = 11.sp,
-                                color = colors.textSecondary.copy(alpha = 0.7f),
-                            )
-                        },
+                        placeholder = "vless://...\nvmess://...\ntrojan://...",
+                        singleLine = false,
                         minLines = 3,
-                        maxLines = 6,
+                        maxLines = 5,
                         textStyle = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FiraCodeFontFamily,
-                            color = colors.textPrimary,
                         ),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            cursorColor = colors.accentBlue,
-                            focusedContainerColor = colors.surfaceElevated,
-                            unfocusedContainerColor = colors.surfaceElevated,
-                            focusedBorderColor = colors.accentBlue,
-                            unfocusedBorderColor = colors.border,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("import_uri_input"),
+                        modifier = Modifier.testTag("import_uri_input"),
                     )
                 }
             }
@@ -332,30 +315,34 @@ fun ImportConfigScreen(
 
         // Save Config(s) Button
         item(key = "save_configs_cta") {
-            Button(
-                onClick = onSaveConfigs,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GalaxyEmerald,
-                    contentColor = Color.White,
-                ),
-                contentPadding = PaddingValues(vertical = 15.dp),
+            Surface(
+                shape = RoundedCornerShape(11.dp),
+                color = GalaxyEmerald,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(11.dp))
+                    .clickable(onClick = onSaveConfigs)
                     .testTag("save_imported_configs_button"),
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = copy.saveConfigsBtn,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 13.sp,
-                )
+                Row(
+                    modifier = Modifier.padding(vertical = 11.dp, horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = copy.saveConfigsBtn,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                    )
+                }
             }
         }
 
@@ -511,52 +498,98 @@ private fun ImportMethodCard(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    horizontal: Boolean = false,
 ) {
     val colors = GalaxyTheme.colors
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = colors.bgSecondary,
         border = BorderStroke(1.dp, colors.border),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
+        if (horizontal) {
+            Row(
+                modifier = Modifier.padding(11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(21.dp),
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(tint.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Normal,
+                        color = colors.textSecondary,
+                        lineHeight = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(tint.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Normal,
+                    color = colors.textSecondary,
+                    lineHeight = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Normal,
-                color = colors.textSecondary,
-                lineHeight = 14.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -581,7 +614,7 @@ private fun CustomProtocolBuilderCard(
     )
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = colors.bgSecondary,
         border = BorderStroke(1.dp, colors.border),
         modifier = Modifier.fillMaxWidth(),
@@ -592,14 +625,14 @@ private fun CustomProtocolBuilderCard(
                     .fillMaxWidth()
                     .testTag("protocol_builder_toggle")
                     .clickable(onClick = onToggleExpanded)
-                    .padding(14.dp),
+                    .padding(11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .background(colors.accentAmber.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -607,7 +640,7 @@ private fun CustomProtocolBuilderCard(
                         imageVector = Icons.Filled.Tune,
                         contentDescription = null,
                         tint = colors.accentAmber,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(17.dp),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -629,7 +662,7 @@ private fun CustomProtocolBuilderCard(
                     contentDescription = null,
                     tint = colors.textSecondary,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(18.dp)
                         .rotate(chevronAngle),
                 )
             }
@@ -959,31 +992,20 @@ private fun BuilderTextField(
     isSecret: Boolean = false,
 ) {
     val colors = GalaxyTheme.colors
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             text = label,
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
         )
-        OutlinedTextField(
+        GalaxyCompactTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
-            textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary),
-            shape = RoundedCornerShape(11.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-                cursorColor = colors.accentBlue,
-                focusedContainerColor = colors.surfaceElevated,
-                unfocusedContainerColor = colors.surfaceElevated,
-                focusedBorderColor = colors.accentBlue,
-                unfocusedBorderColor = colors.border,
-            ),
-            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 9.dp,
         )
     }
 }
@@ -1000,27 +1022,27 @@ private fun BuilderDropdownField(
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.first == selectedValue }?.second ?: selectedValue
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             text = label,
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
         )
         Box {
             Surface(
-                shape = RoundedCornerShape(11.dp),
+                shape = RoundedCornerShape(9.dp),
                 color = colors.surfaceElevated,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(11.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .clickable { expanded = true },
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 13.dp),
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1036,7 +1058,7 @@ private fun BuilderDropdownField(
                         imageVector = Icons.Filled.ExpandMore,
                         contentDescription = null,
                         tint = colors.textSecondary,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
