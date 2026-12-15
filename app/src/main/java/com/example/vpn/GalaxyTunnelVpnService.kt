@@ -1,0 +1,621 @@
+package com.example.vpn
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.GalaxyPreferences
+import com.example.model.ConnectionMode
+import com.example.model.CoreSettings
+import com.example.model.LogCategory
+import com.example.model.LogLevel
+import com.example.model.SplitTunnelMode
+import com.example.model.VpnConnectionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import libv2ray.CoreCallbackHandler
+import libv2ray.CoreController
+import libv2ray.Libv2ray
+
+/**
+ * Runs in dedicated ":xray" process so libgojni.so never interferes with UI RenderThread logging
+ * and Xray-core maintains an independent lifecycle from the UI Activity.
+ */
+class GalaxyTunnelVpnService : VpnService() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var startStopJob: Job? = null
+    private var telemetryJob: Job? = null
+
+    @Volatile
+    private var coreController: CoreController? = null
+
+    @Volatile
+    private var vpnInterface: ParcelFileDescriptor? = null
+
+    @Volatile
+    private var currentSnapshot: VpnRuntimeSnapshot = VpnRuntimeSnapshot()
+
+    private var currentServerName: String = ""
+    private var currentModeLabel: String = "VPN"
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopTunnel(userRequested = true)
+                return START_NOT_STICKY
+            }
+
+            ACTION_INIT_CORE -> {
+                handleCoreInitRequest()
+                return START_NOT_STICKY
+            }
+
+            ACTION_PING_SERVER -> {
+                val serverId = intent.getStringExtra(EXTRA_SERVER_ID).orEmpty()
+                val serverName = intent.getStringExtra(EXTRA_SERVER_NAME).orEmpty()
+                val serverUri = intent.getStringExtra(EXTRA_SERVER_URI).orEmpty()
+                if (serverId.isNotBlank() && serverUri.isNotBlank()) {
+                    handlePingRequest(serverId, serverName, serverUri)
+                }
+                return START_NOT_STICKY
+            }
+
+            ACTION_START -> {
+                val serverName = intent.getStringExtra(EXTRA_SERVER_NAME).orEmpty().ifBlank { "Galaxy Node" }
+                val serverUri = intent.getStringExtra(EXTRA_SERVER_URI).orEmpty().trim()
+                val settingsJson = intent.getStringExtra(EXTRA_SETTINGS_JSON)
+                if (serverUri.isBlank()) {
+                    emitLog(LogLevel.ERR, LogCategory.VPN, "Cannot start tunnel: empty config URI.")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                startTunnel(serverName, serverUri, settingsJson)
+                return START_STICKY
+            }
+
+            else -> {
+                return START_NOT_STICKY
+            }
+        }
+    }
+
+    private fun handleCoreInitRequest() {
+        serviceScope.launch {
+            val geoInit = GeoAssetManager.ensureAssetsAndInitCore(applicationContext)
+            val infoIntent = Intent(VpnIpc.ACTION_CORE_INFO).apply {
+                setPackage(packageName)
+                putExtra(VpnIpc.EXTRA_CORE_VERSION, geoInit.coreVersion)
+                putExtra(VpnIpc.EXTRA_GEO_READY, geoInit.geoReady)
+            }
+            sendBroadcast(infoIntent)
+            // Re-sync current VPN snapshot in case UI reopened while VPN was already active
+            broadcastState(currentSnapshot)
+        }
+    }
+
+    private fun handlePingRequest(serverId: String, serverName: String, serverUri: String) {
+        serviceScope.launch {
+            val delayMs = try {
+                GeoAssetManager.ensureAssetsAndInitCore(applicationContext)
+                val testConfig = XrayConfigGenerator.generateDelayTestConfig(serverUri).getOrNull()
+                if (testConfig != null) {
+                    withTimeoutOrNull(6500L) {
+                        Libv2ray.measureOutboundDelay(testConfig, "https://www.gstatic.com/generate_204")
+                    } ?: -1L
+                } else {
+                    -2L
+                }
+            } catch (_: Throwable) {
+                -2L
+            }
+
+            val resultIntent = Intent(VpnIpc.ACTION_PING_RESULT).apply {
+                setPackage(packageName)
+                putExtra(VpnIpc.EXTRA_SERVER_ID, serverId)
+                putExtra(VpnIpc.EXTRA_SERVER_NAME, serverName)
+                putExtra(VpnIpc.EXTRA_PING_MS, delayMs)
+            }
+            sendBroadcast(resultIntent)
+        }
+    }
+
+    private fun startTunnel(serverName: String, serverUri: String, settingsJson: String?) {
+        startStopJob?.cancel()
+        startStopJob = serviceScope.launch {
+            try {
+                teardownCoreAndTun()
+
+                val settings = VpnIpc.decodeCoreSettings(settingsJson)
+                    ?: GalaxyPreferences(applicationContext).getCoreSettings()
+                currentServerName = serverName
+                currentModeLabel = if (settings.connectionMode == ConnectionMode.VPN) {
+                    "VPN"
+                } else {
+                    "Proxy 127.0.0.1:${XrayConfigGenerator.LOCAL_SOCKS_PORT}"
+                }
+
+                updateAndBroadcastState(
+                    VpnRuntimeSnapshot(
+                        state = VpnConnectionState.CONNECTING,
+                        activeServerName = serverName,
+                        activeServerUri = serverUri,
+                        modeLabel = currentModeLabel,
+                    )
+                )
+
+                startForegroundSafe(
+                    buildNotification(
+                        title = "Galaxy Tunnel · $serverName",
+                        content = "Connecting ($currentModeLabel)...",
+                    )
+                )
+
+                emitLog(
+                    LogLevel.INFO,
+                    LogCategory.VPN,
+                    "Starting Xray Core [$serverName] in ${settings.connectionMode.key} mode...",
+                )
+
+                val geoInit = GeoAssetManager.ensureAssetsAndInitCore(applicationContext)
+                emitLog(
+                    LogLevel.INFO,
+                    LogCategory.SYS,
+                    "Xray ${geoInit.coreVersion} · Geo assets: ${if (geoInit.geoReady) "Ready" else "Fallback CIDR"}",
+                )
+
+                val configJson = XrayConfigGenerator.generateTunnelConfig(
+                    rawUri = serverUri,
+                    settings = settings,
+                    hasGeoFiles = geoInit.geoReady,
+                ).getOrElse { err ->
+                    throw IllegalStateException("Config build failed: ${err.message}", err)
+                }
+
+                var tunFd = 0
+                if (settings.connectionMode == ConnectionMode.VPN) {
+                    val pfd = establishVpnTun(settings)
+                        ?: throw IllegalStateException("Android VPN interface could not be established (permission revoked or busy).")
+                    vpnInterface = pfd
+                    tunFd = pfd.fd
+                    emitLog(
+                        LogLevel.INFO,
+                        LogCategory.VPN,
+                        "TUN interface established (Session: Galaxy Tunnel, MTU ${XrayConfigGenerator.TUN_MTU}).",
+                    )
+                }
+
+                val callback = object : CoreCallbackHandler {
+                    override fun startup(): Long = 0L
+
+                    override fun shutdown(): Long {
+                        serviceScope.launch {
+                            if (currentSnapshot.state != VpnConnectionState.DISCONNECTED) {
+                                stopTunnel(userRequested = false)
+                            }
+                        }
+                        return 0L
+                    }
+
+                    override fun onEmitStatus(code: Long, status: String?): Long {
+                        val msg = status?.trim().orEmpty()
+                        if (msg.isNotEmpty()) {
+                            emitLog(LogLevel.INFO, LogCategory.VPN, "Core: $msg")
+                        }
+                        return 0L
+                    }
+                }
+
+                val controller = Libv2ray.newCoreController(callback)
+                coreController = controller
+                controller.startLoop(configJson, tunFd)
+
+                if (!controller.isRunning) {
+                    throw IllegalStateException("Xray Core failed to enter running state.")
+                }
+
+                updateAndBroadcastState(
+                    VpnRuntimeSnapshot(
+                        state = VpnConnectionState.CONNECTED,
+                        activeServerName = serverName,
+                        activeServerUri = serverUri,
+                        modeLabel = currentModeLabel,
+                        durationSeconds = 0L,
+                        downBytesPerSec = 0L,
+                        upBytesPerSec = 0L,
+                        lastError = null,
+                    )
+                )
+
+                emitLog(
+                    LogLevel.OK,
+                    LogCategory.VPN,
+                    "Connected to $serverName ($currentModeLabel).",
+                )
+
+                updateNotification(
+                    title = "Galaxy Tunnel · $serverName",
+                    content = "$currentModeLabel · ⬇ 0.0 KB/s · ⬆ 0.0 KB/s",
+                )
+
+                startTelemetryLoop(controller)
+            } catch (t: Throwable) {
+                val errMsg = t.message?.take(180) ?: "Failed to start Xray Core"
+                emitLog(LogLevel.ERR, LogCategory.VPN, "Tunnel error: $errMsg")
+                teardownCoreAndTun()
+                updateAndBroadcastState(
+                    VpnRuntimeSnapshot(
+                        state = VpnConnectionState.DISCONNECTED,
+                        lastError = errMsg,
+                    )
+                )
+                stopForegroundClean()
+                stopSelf()
+            }
+        }
+    }
+
+    private fun establishVpnTun(settings: CoreSettings): ParcelFileDescriptor? {
+        val builder = Builder()
+            .setSession("Galaxy Tunnel")
+            .setMtu(XrayConfigGenerator.TUN_MTU)
+            .addAddress("10.10.14.1", 30)
+            .addRoute("0.0.0.0", 0)
+
+        val dnsIps = XrayConfigGenerator.parseDirectDnsIps(settings.directDns)
+            .ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
+        dnsIps.take(2).forEach { ip ->
+            try {
+                builder.addDnsServer(ip)
+            } catch (_: Exception) {
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(false)
+        }
+
+        val selected = settings.selectedAppPackages
+        if (settings.splitTunnelMode == SplitTunnelMode.PROXY_ONLY_SELECTED && selected.isNotEmpty()) {
+            var addedAllowed = 0
+            selected.forEach { pkg ->
+                if (pkg != packageName) {
+                    try {
+                        builder.addAllowedApplication(pkg)
+                        addedAllowed++
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            if (addedAllowed == 0) {
+                try {
+                    builder.addDisallowedApplication(packageName)
+                } catch (_: Exception) {
+                }
+            }
+        } else {
+            try {
+                builder.addDisallowedApplication(packageName)
+            } catch (_: Exception) {
+            }
+            selected.forEach { pkg ->
+                try {
+                    builder.addDisallowedApplication(pkg)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        return builder.establish()
+    }
+
+    private fun startTelemetryLoop(controller: CoreController) {
+        telemetryJob?.cancel()
+        telemetryJob = serviceScope.launch {
+            val startedAtMs = System.currentTimeMillis()
+            var lastPollMs = startedAtMs
+            var tickCount = 0
+
+            while (isActive && controller.isRunning) {
+                delay(1000L)
+                if (!isActive || !controller.isRunning) break
+
+                val nowMs = System.currentTimeMillis()
+                val deltaSec = ((nowMs - lastPollMs).coerceAtLeast(250L)) / 1000.0
+                lastPollMs = nowMs
+
+                val statsRaw = try {
+                    controller.queryAllOutboundTrafficStats().orEmpty()
+                } catch (_: Throwable) {
+                    ""
+                }
+
+                val (upDelta, downDelta) = parseTrafficStats(statsRaw)
+                val upRate = (upDelta / deltaSec).toLong().coerceAtLeast(0L)
+                val downRate = (downDelta / deltaSec).toLong().coerceAtLeast(0L)
+                val durationSec = ((nowMs - startedAtMs) / 1000L).coerceAtLeast(0L)
+
+                val updated = currentSnapshot.copy(
+                    state = VpnConnectionState.CONNECTED,
+                    durationSeconds = durationSec,
+                    downBytesPerSec = downRate,
+                    upBytesPerSec = upRate,
+                    totalDownBytes = currentSnapshot.totalDownBytes + downDelta,
+                    totalUpBytes = currentSnapshot.totalUpBytes + upDelta,
+                )
+                updateAndBroadcastState(updated)
+
+                tickCount++
+                if (tickCount % 2 == 0) {
+                    updateNotification(
+                        title = "Galaxy Tunnel · $currentServerName",
+                        content = "$currentModeLabel · ⬇ ${formatSpeed(downRate)} · ⬆ ${formatSpeed(upRate)}",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun parseTrafficStats(raw: String): Pair<Long, Long> {
+        if (raw.isBlank()) return 0L to 0L
+        var upBytes = 0L
+        var downBytes = 0L
+
+        raw.split(';').forEach { entry ->
+            val parts = entry.trim().split(',')
+            if (parts.size >= 3) {
+                val tag = parts[0].trim().lowercase()
+                val direction = parts[1].trim().lowercase()
+                val value = parts[2].trim().toLongOrNull() ?: 0L
+                if (tag != "block" && value > 0L) {
+                    when (direction) {
+                        "uplink" -> upBytes += value
+                        "downlink" -> downBytes += value
+                    }
+                }
+            }
+        }
+        return upBytes to downBytes
+    }
+
+    private fun stopTunnel(userRequested: Boolean) {
+        startStopJob?.cancel()
+        startStopJob = serviceScope.launch {
+            teardownCoreAndTun()
+            updateAndBroadcastState(VpnRuntimeSnapshot(state = VpnConnectionState.DISCONNECTED))
+            emitLog(
+                LogLevel.INFO,
+                LogCategory.VPN,
+                if (userRequested) "VPN disconnected by user." else "VPN session stopped.",
+            )
+            stopForegroundClean()
+            stopSelf()
+        }
+    }
+
+    private fun teardownCoreAndTun() {
+        telemetryJob?.cancel()
+        telemetryJob = null
+
+        val controller = coreController
+        coreController = null
+        if (controller != null) {
+            try {
+                if (controller.isRunning) {
+                    controller.stopLoop()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        val pfd = vpnInterface
+        vpnInterface = null
+        if (pfd != null) {
+            try {
+                pfd.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun updateAndBroadcastState(snapshot: VpnRuntimeSnapshot) {
+        currentSnapshot = snapshot
+        broadcastState(snapshot)
+    }
+
+    private fun broadcastState(snapshot: VpnRuntimeSnapshot) {
+        val intent = Intent(VpnIpc.ACTION_STATE_UPDATE).apply {
+            setPackage(packageName)
+            putExtra(VpnIpc.EXTRA_STATE, snapshot.state.name)
+            putExtra(VpnIpc.EXTRA_SERVER_NAME, snapshot.activeServerName)
+            putExtra(VpnIpc.EXTRA_SERVER_URI, snapshot.activeServerUri)
+            putExtra(VpnIpc.EXTRA_MODE_LABEL, snapshot.modeLabel)
+            putExtra(VpnIpc.EXTRA_DURATION_SEC, snapshot.durationSeconds)
+            putExtra(VpnIpc.EXTRA_DOWN_BPS, snapshot.downBytesPerSec)
+            putExtra(VpnIpc.EXTRA_UP_BPS, snapshot.upBytesPerSec)
+            if (snapshot.lastError != null) {
+                putExtra(VpnIpc.EXTRA_ERROR, snapshot.lastError)
+            }
+        }
+        sendBroadcast(intent)
+    }
+
+    private fun emitLog(level: LogLevel, category: LogCategory, message: String) {
+        val intent = Intent(VpnIpc.ACTION_LOG_EVENT).apply {
+            setPackage(packageName)
+            putExtra(VpnIpc.EXTRA_LOG_LEVEL, level.name)
+            putExtra(VpnIpc.EXTRA_LOG_CATEGORY, category.name)
+            putExtra(VpnIpc.EXTRA_LOG_MESSAGE, message)
+        }
+        sendBroadcast(intent)
+    }
+
+    override fun onRevoke() {
+        emitLog(LogLevel.WARN, LogCategory.VPN, "VPN permission revoked by system.")
+        stopTunnel(userRequested = false)
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        teardownCoreAndTun()
+        updateAndBroadcastState(VpnRuntimeSnapshot(state = VpnConnectionState.DISCONNECTED))
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Galaxy Tunnel VPN",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Active Galaxy Tunnel VPN connection status and live speed"
+                setShowBadge(false)
+            }
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(title: String, content: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val stopIntent = Intent(this, GalaxyTunnelVpnService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_vpn_notification)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openPending)
+            .addAction(0, "Disconnect", stopPending)
+            .build()
+    }
+
+    private fun startForegroundSafe(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateNotification(title: String, content: String) {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.notify(NOTIFICATION_ID, buildNotification(title, content))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopForegroundClean() {
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
+    }
+
+    companion object {
+        const val ACTION_START = "com.galaxytunnel.vpn.ACTION_START"
+        const val ACTION_STOP = "com.galaxytunnel.vpn.ACTION_STOP"
+        const val ACTION_INIT_CORE = "com.galaxytunnel.vpn.ACTION_INIT_CORE"
+        const val ACTION_PING_SERVER = "com.galaxytunnel.vpn.ACTION_PING_SERVER"
+
+        const val EXTRA_SERVER_ID = "extra_server_id"
+        const val EXTRA_SERVER_NAME = "extra_server_name"
+        const val EXTRA_SERVER_URI = "extra_server_uri"
+        const val EXTRA_SETTINGS_JSON = "extra_settings_json"
+
+        private const val CHANNEL_ID = "galaxy_tunnel_vpn_channel"
+        private const val NOTIFICATION_ID = 1001
+
+        fun start(context: Context, serverName: String, serverUri: String, settings: CoreSettings) {
+            val intent = Intent(context, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_SERVER_NAME, serverName)
+                putExtra(EXTRA_SERVER_URI, serverUri)
+                putExtra(EXTRA_SETTINGS_JSON, VpnIpc.encodeCoreSettings(settings))
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_STOP
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+            }
+        }
+
+        fun requestCoreInit(context: Context) {
+            val intent = Intent(context, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_INIT_CORE
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+            }
+        }
+
+        fun requestServerPing(context: Context, serverId: String, serverName: String, serverUri: String) {
+            val intent = Intent(context, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_PING_SERVER
+                putExtra(EXTRA_SERVER_ID, serverId)
+                putExtra(EXTRA_SERVER_NAME, serverName)
+                putExtra(EXTRA_SERVER_URI, serverUri)
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+            }
+        }
+    }
+}

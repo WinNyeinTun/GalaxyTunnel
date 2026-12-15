@@ -1,0 +1,162 @@
+name: Build Galaxy Tunnel APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "APK build variant (debug = instant ready-to-install, release = signed release)"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
+      publish_release:
+        description: "Publish direct downloadable .apk to GitHub Releases (easy 1-tap download on phone)"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Accept Android SDK licenses & install SDK components
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" "platform-tools" "build-tools;36.0.0" || true
+            "$SDKMANAGER" "platforms;android-36.1" || "$SDKMANAGER" "platforms;android-36" || true
+          fi
+
+      - name: Prepare environment and signing keystores
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          # Ensure .env exists for Secrets Gradle Plugin
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+
+          # Decode project debug keystore (keeps install compatibility with AI Studio builds)
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Galaxy Tunnel,O=GalaxyTunnel,C=MM"
+          fi
+
+          # Prepare release keystore when building release APK
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+              echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            elif [ ! -f my-upload-key.jks ]; then
+              keytool -genkeypair -v \
+                -keystore my-upload-key.jks \
+                -storepass "${STORE_PASSWORD:-galaxytunnel}" \
+                -alias upload \
+                -keypass "${KEY_PASSWORD:-galaxytunnel}" \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Galaxy Tunnel,O=GalaxyTunnel,C=MM"
+            fi
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Ensure GeoIP & GeoSite assets are present
+        run: ./gradlew :app:fetchGeoAssets --no-configuration-cache
+
+      - name: Build Debug APK
+        if: ${{ inputs.build_type != 'release' }}
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Build Release APK
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || 'galaxytunnel' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'galaxytunnel' }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Collect built APK
+        id: collect
+        run: |
+          mkdir -p release-apks
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            SRC_APK="app/build/outputs/apk/release/app-release.apk"
+            OUT_NAME="Galaxy-Tunnel-v1.0-release.apk"
+          else
+            SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+            OUT_NAME="Galaxy-Tunnel-v1.0-debug.apk"
+          fi
+
+          if [ ! -f "$SRC_APK" ]; then
+            echo "Expected APK not found at $SRC_APK"
+            find app/build/outputs/apk -type f || true
+            exit 1
+          fi
+
+          cp "$SRC_APK" "release-apks/$OUT_NAME"
+          ls -lh "release-apks/$OUT_NAME"
+          echo "apk_path=release-apks/$OUT_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$OUT_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK to Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Galaxy-Tunnel-APK
+          path: ${{ steps.collect.outputs.apk_path }}
+          retention-days: 30
+
+      - name: Publish Direct Download APK to GitHub Releases
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release) || github.event_name == 'push' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Galaxy Tunnel {0}', github.ref_name) || 'Galaxy Tunnel (Latest Build)' }}
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          make_latest: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          body: |
+            Automated Android APK build for **Galaxy Tunnel** (Xray Core `AndroidLibXrayLite v26.12.11` + `geoip.dat` / `geosite.dat`).
+
+            - Tap the `.apk` file below to download and install directly on Android.
+          files: ${{ steps.collect.outputs.apk_path }}

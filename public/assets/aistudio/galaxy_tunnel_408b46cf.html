@@ -1,0 +1,2738 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#06080f">
+  <!-- Paint a dark first frame and apply the saved theme before the page is rendered. -->
+  <script>
+    try {
+      if (localStorage.getItem('galaxy_theme') !== 'light') document.documentElement.classList.add('dark');
+    } catch (e) {
+      document.documentElement.classList.add('dark');
+    }
+  </script>
+  <style>html, body { background-color: #06080f; }</style>
+  <title>Galaxy Tunnel Client</title>
+  <link rel="icon" href="https://i.ibb.co/V0NYnWk9/1777224598110.png">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- jsQR Fallback for Camera & Gallery QR Image Decoding -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            stone: {
+              450: '#8c8c85',
+              550: '#73736c',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Fira+Code:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap');
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    :root {
+      --bg-primary: #f5f5f4;
+      --bg-secondary: #ffffff;
+      --text-primary: #1c1917;
+      --text-secondary: #57534e;
+      --border-color: #e7e5e4;
+      --card-bg: #ffffff;
+      --accent-color: #0c0a09;
+      --accent-hover: #292524;
+      --accent-text: #ffffff;
+    }
+
+    .dark {
+      --bg-primary: #0a0a09;
+      --bg-secondary: #161614;
+      --text-primary: #f5f5f4;
+      --text-secondary: #a8a29e;
+      --border-color: #272724;
+      --card-bg: #161614;
+      --accent-color: #ffffff;
+      --accent-hover: #e7e5e4;
+      --accent-text: #000000;
+    }
+
+    /* === ROCKET LAUNCH & GALAXY ORBIT SPLASH SCREEN === */
+    #splash-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, rgba(37, 99, 235, 0.22), transparent 55%),
+                  radial-gradient(circle at 50% 80%, rgba(14, 165, 233, 0.14), transparent 50%),
+                  #06080f;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+                  visibility 0.55s ease;
+    }
+
+    #splash-screen.fade-out {
+      opacity: 0;
+      transform: scale(1.06);
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .warp-stars {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .star-line {
+      position: absolute;
+      width: 2px;
+      height: 26px;
+      border-radius: 999px;
+      background: linear-gradient(to bottom, transparent, rgba(125, 211, 252, 0.75));
+      animation: starFall 1.4s linear infinite;
+      opacity: 0.45;
+    }
+
+    #splash-screen.launching .star-line {
+      height: 75px;
+      opacity: 0.9;
+      animation-duration: 0.35s;
+    }
+
+    @keyframes starFall {
+      0% { transform: translateY(-10vh); opacity: 0; }
+      20% { opacity: 0.7; }
+      100% { transform: translateY(110vh); opacity: 0; }
+    }
+
+    @keyframes rocketHover {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      25% { transform: translateY(-4px) rotate(-0.6deg); }
+      50% { transform: translateY(-2px) rotate(0.6deg); }
+      75% { transform: translateY(-5px) rotate(-0.4deg); }
+    }
+
+    @keyframes flameFlicker {
+      0%, 100% { transform: scaleY(1) scaleX(1); opacity: 0.95; }
+      50% { transform: scaleY(1.22) scaleX(0.92); opacity: 1; }
+    }
+
+    @keyframes orbitSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    .galaxy-orbit-ring {
+      animation: orbitSpin 9s linear infinite;
+    }
+
+    #splash-rocket-wrap {
+      animation: rocketHover 1.8s ease-in-out infinite;
+      will-change: transform, opacity;
+    }
+
+    .rocket-flame {
+      transform-origin: 32px 50px;
+      animation: flameFlicker 0.16s ease-in-out infinite;
+    }
+
+    @keyframes rocketBlastOff {
+      0%   { transform: translateY(0) scale(1); opacity: 1; }
+      22%  { transform: translateY(14px) scale(0.94, 1.04); opacity: 1; }
+      40%  { transform: translateY(-10px) scale(1.03); opacity: 1; }
+      100% { transform: translateY(-120vh) scale(1.15); opacity: 0.2; }
+    }
+
+    #splash-screen.launching #splash-rocket-wrap {
+      animation: rocketBlastOff 0.72s cubic-bezier(0.55, 0.03, 0.68, 0.19) forwards;
+    }
+
+    #splash-screen.launching .rocket-flame {
+      transform: scaleY(2.2) scaleX(1.25);
+      filter: drop-shadow(0 0 14px #38bdf8);
+    }
+
+    #splash-screen.launching #splash-text-block {
+      transition: opacity 0.28s ease, transform 0.28s ease;
+      opacity: 0;
+      transform: translateY(14px);
+    }
+
+    @keyframes homeGlideIn {
+      0% { opacity: 0; transform: translateY(18px) scale(0.985); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    main.home-revealed {
+      animation: homeGlideIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    /* === SMOOTH PAGE / TAB TRANSITION ANIMATION === */
+    @keyframes pageEnter {
+      0% {
+        opacity: 0;
+        transform: translateY(8px) scale(0.985);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .page-view.page-animating {
+      animation: pageEnter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+      will-change: transform, opacity;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .page-view.page-animating { animation: none; }
+      .server-card-glow { animation-duration: 16s; }
+    }
+
+    body {
+      background-color: var(--bg-primary);
+      color: var(--text-primary);
+      transition: background-color 0.3s ease, color 0.3s ease;
+      font-size: 16px;
+    }
+
+    ::-webkit-scrollbar {
+      width: 4px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #a8a29e;
+      border-radius: 4px;
+    }
+    .dark ::-webkit-scrollbar-thumb {
+      background: #44403c;
+    }
+
+    @keyframes pulse-ring {
+      0% { transform: scale(0.9); opacity: 0.9; }
+      100% { transform: scale(1.4); opacity: 0; }
+    }
+    .pulse-effect {
+      animation: pulse-ring 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+
+    .nav-item.active-nav {
+      background-color: rgba(59, 130, 246, 0.08);
+      border-left: 3px solid #3b82f6;
+    }
+    .dark .nav-item.active-nav {
+      background-color: rgba(39, 39, 36, 0.65);
+    }
+
+    /* Subtle live edge beam for every server card */
+    @property --edge-angle {
+      syntax: '<angle>';
+      inherits: false;
+      initial-value: 0deg;
+    }
+
+    @keyframes edgeBeamOrbit {
+      to { --edge-angle: 360deg; }
+    }
+
+    .server-card-glow {
+      position: relative;
+      border-radius: 0.85rem;
+      padding: 2px;
+      isolation: isolate;
+      overflow: hidden;
+      --edge-angle: 0deg;
+      background: conic-gradient(
+        from var(--edge-angle),
+        transparent 0deg 238deg,
+        color-mix(in srgb, var(--glow-c1) 42%, transparent) 270deg,
+        color-mix(in srgb, var(--glow-c2) 68%, transparent) 315deg,
+        transparent 360deg
+      );
+      animation: edgeBeamOrbit 7s linear infinite;
+      box-shadow: 0 0 7px var(--glow-shadow);
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .server-card-glow.active-card {
+      box-shadow: 0 0 11px var(--glow-shadow);
+      animation-duration: 5.5s;
+    }
+
+    .server-card-inner {
+      position: relative;
+      z-index: 1;
+      background-color: var(--bg-secondary);
+      border-radius: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* Offline indicator banner */
+    #offline-banner {
+      position: fixed; left: 12px; right: 12px; bottom: 72px; z-index: 45;
+      display: flex; align-items: center; gap: 10px; padding: 11px 13px;
+      border: 1px solid rgba(251, 146, 60, .35); border-radius: 14px;
+      background: color-mix(in srgb, var(--bg-secondary) 94%, #f97316);
+      color: var(--text-primary); box-shadow: 0 8px 30px rgba(0,0,0,.18);
+      font-size: 11px; font-weight: 700;
+    }
+    #offline-banner.hidden { display: none; }
+    #offline-banner i { color: #f97316; }
+    @media (min-width: 640px) { #offline-banner { max-width: 560px; margin: 0 auto; } }
+    #qr-scan-modal.hidden { display: none; }
+    #qr-scan-modal:not(.hidden) { display: flex; }
+
+    /* WebView-safe visually hidden input */
+    .webview-file-input {
+      position: fixed;
+      left: -9999px;
+      top: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+
+  <!-- OFFLINE BANNER NOTIFICATION -->
+  <div id="offline-banner" class="hidden" role="status" aria-live="polite">
+    <i class="fas fa-wifi-slash text-base"></i>
+    <span id="offline-banner-text" data-i18n="offlineBanner">Offline Mode — သိမ်းဆည်းထားသော Config များနှင့် ဆာဗာများကို သုံးနိုင်ပါသည်</span>
+    <button onclick="checkInternetConnection(true)" class="ml-auto text-blue-500 font-extrabold whitespace-nowrap active:scale-95" data-i18n="retryBtn">ပြန်လည်စစ်မည်</button>
+  </div>
+
+  <!-- SPLASH SCREEN (ROCKET LAUNCH + REAL-TIME PIPELINE) -->
+  <div id="splash-screen">
+    <div class="warp-stars" aria-hidden="true">
+      <span class="star-line" style="left:12%; animation-delay:0.1s;"></span>
+      <span class="star-line" style="left:26%; animation-delay:0.6s;"></span>
+      <span class="star-line" style="left:41%; animation-delay:0.3s;"></span>
+      <span class="star-line" style="left:58%; animation-delay:0.9s;"></span>
+      <span class="star-line" style="left:74%; animation-delay:0.2s;"></span>
+      <span class="star-line" style="left:88%; animation-delay:0.7s;"></span>
+    </div>
+
+    <div class="relative z-10 flex flex-col items-center px-6 text-center max-w-xs w-full">
+      <div class="relative flex items-center justify-center mb-5">
+        <div class="absolute w-36 h-36 rounded-full bg-blue-500/20 blur-2xl"></div>
+        <div class="absolute w-28 h-28 rounded-full border border-dashed border-cyan-400/30 galaxy-orbit-ring"></div>
+        <div class="absolute w-24 h-24 rounded-full border border-blue-400/20 animate-ping" style="animation-duration: 2.6s;"></div>
+
+        <div id="splash-rocket-wrap" class="relative w-24 h-24 flex items-center justify-center">
+          <svg viewBox="0 0 64 76" class="w-20 h-24 drop-shadow-[0_0_16px_rgba(56,189,248,0.45)]" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="rkBody" x1="20" y1="8" x2="44" y2="50" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#f8fafc"/>
+                <stop offset="55%" stop-color="#cbd5e1"/>
+                <stop offset="100%" stop-color="#64748b"/>
+              </linearGradient>
+              <linearGradient id="rkAccent" x1="24" y1="6" x2="40" y2="52" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38bdf8"/>
+                <stop offset="100%" stop-color="#4f46e5"/>
+              </linearGradient>
+              <linearGradient id="rkFlame" x1="32" y1="50" x2="32" y2="74" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ffffff"/>
+                <stop offset="30%" stop-color="#38bdf8"/>
+                <stop offset="70%" stop-color="#6366f1"/>
+                <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+
+            <g class="rocket-flame">
+              <path d="M26 51 C26 51 24 63 32 73 C40 63 38 51 38 51 Z" fill="url(#rkFlame)"/>
+              <path d="M29 51 C29 51 28.5 58 32 64 C35.5 58 35 51 35 51 Z" fill="#ffffff" fill-opacity="0.9"/>
+            </g>
+
+            <path d="M22 36 L13 48 L22 46 Z" fill="url(#rkAccent)"/>
+            <path d="M42 36 L51 48 L42 46 Z" fill="url(#rkAccent)"/>
+            <path d="M32 6 C23 15 21 29 22 47 L42 47 C43 29 41 15 32 6 Z" fill="url(#rkBody)"/>
+            <path d="M32 6 C27.5 11 25.5 16 24.5 20 H39.5 C38.5 16 36.5 11 32 6 Z" fill="url(#rkAccent)"/>
+            <rect x="25.5" y="47" width="13" height="4" rx="1.5" fill="#334155"/>
+            <circle cx="32" cy="29" r="5.5" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+            <circle cx="30.5" cy="27.5" r="1.6" fill="#bae6fd" fill-opacity="0.85"/>
+          </svg>
+        </div>
+      </div>
+
+      <div id="splash-text-block" class="w-full flex flex-col items-center">
+        <h2 class="text-2xl font-black tracking-wider text-white">GALAXY TUNNEL</h2>
+        <p class="text-[10px] text-cyan-400 font-bold uppercase tracking-widest mt-1">High Speed Secure Core</p>
+
+        <!-- Real-Time Pipeline Checklist -->
+        <div class="w-64 mt-5 rounded-xl bg-white/[0.04] border border-white/10 p-3 text-left space-y-1.5 text-[10px] font-mono">
+          <div id="step-core" class="flex items-center justify-between text-slate-400">
+            <span class="truncate"><i class="fas fa-circle-notch fa-spin mr-1.5 text-cyan-400"></i>Core &amp; Configs</span>
+            <span class="text-slate-500 shrink-0 ml-2">...</span>
+          </div>
+          <div id="step-sync" class="flex items-center justify-between text-slate-500">
+            <span class="truncate"><i class="far fa-circle mr-1.5"></i>Server Feed</span>
+            <span class="shrink-0 ml-2">Wait</span>
+          </div>
+          <div id="step-ping" class="flex items-center justify-between text-slate-500">
+            <span class="truncate"><i class="far fa-circle mr-1.5"></i>Node Latency</span>
+            <span class="shrink-0 ml-2">Wait</span>
+          </div>
+        </div>
+
+        <!-- Smooth Real-Time Progress Bar -->
+        <div class="w-64 bg-white/5 rounded-full h-1.5 mt-4 overflow-hidden border border-white/10">
+          <div id="splash-progress-bar" class="bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-500 h-full rounded-full w-0"></div>
+        </div>
+        <div class="flex items-center justify-between w-64 mt-2 text-[10px] font-mono text-slate-400">
+          <span id="splash-status-text" class="truncate font-bold">စတင်ပြင်ဆင်နေသည်...</span>
+          <span id="splash-percent" class="font-extrabold text-cyan-400">0%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR NAVIGATION -->
+  <div id="sidebar" class="fixed top-0 -left-[280px] w-[280px] h-screen bg-[var(--bg-secondary)] border-r border-[var(--border-color)] transition-all duration-300 z-50 overflow-y-auto flex flex-col">
+    <div class="p-6 border-b border-[var(--border-color)] flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600/20 to-cyan-500/20 border border-blue-500/30 flex items-center justify-center shrink-0">
+          <svg viewBox="0 0 64 64" class="w-5 h-5" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="24" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="14 8"/>
+            <g transform="rotate(42 32 32)">
+              <path d="M22 36 L14 47 L22 45 Z" fill="#06b6d4"/>
+              <path d="M42 36 L50 47 L42 45 Z" fill="#06b6d4"/>
+              <path d="M32 7 C24 15 22 28 23 45 L41 45 C42 28 40 15 32 7 Z" fill="#3b82f6"/>
+              <circle cx="32" cy="27" r="4.5" fill="#ffffff"/>
+              <path d="M27 46 L32 56 L37 46 Z" fill="#22d3ee"/>
+            </g>
+          </svg>
+        </div>
+        <span class="font-extrabold text-xl tracking-tight" data-i18n="sidebarHeader">Galaxy Tunnel</span>
+      </div>
+      <button onclick="toggleSidebar()" class="text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+        <i class="fas fa-times text-lg"></i>
+      </button>
+    </div>
+
+    <nav class="p-4 space-y-1 flex-1">
+      <div class="px-3 pb-1 text-[9px] font-black uppercase tracking-widest text-stone-400" data-i18n="sideSectionMain">Main</div>
+      <button onclick="switchPage('servers')" class="nav-item active-nav w-full flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-left transition-all text-sm" id="side-nav-servers">
+        <i class="fas fa-server text-base w-5 text-center text-blue-500"></i>
+        <span data-i18n="navServers">ဆာဗာများ</span>
+      </button>
+      <button onclick="switchPage('import')" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-left transition-all text-sm" id="side-nav-import">
+        <i class="fas fa-file-import text-base w-5 text-center text-emerald-500"></i>
+        <span data-i18n="navImport">Import Config</span>
+      </button>
+      <button onclick="switchPage('settings')" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-left transition-all text-sm" id="side-nav-settings">
+        <i class="fas fa-sliders text-base w-5 text-center text-amber-500"></i>
+        <span data-i18n="navSettings">Settings</span>
+      </button>
+
+      <div class="my-3 border-t border-[var(--border-color)]"></div>
+      <div class="px-3 pb-1 text-[9px] font-black uppercase tracking-widest text-stone-400" data-i18n="sideSectionInfo">Diagnostics &amp; Info</div>
+
+      <button onclick="switchPage('logs')" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-left transition-all text-sm" id="side-nav-logs">
+        <i class="fas fa-terminal text-base w-5 text-center text-violet-500"></i>
+        <span class="flex-1" data-i18n="navLogs">Connection Logs</span>
+        <span id="sidebar-log-count" class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-violet-500/10 text-violet-500">0</span>
+      </button>
+      <button onclick="switchPage('privacy')" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-left transition-all text-sm" id="side-nav-privacy">
+        <i class="fas fa-user-shield text-base w-5 text-center text-teal-500"></i>
+        <span data-i18n="navPrivacy">Privacy Policy</span>
+      </button>
+      <button onclick="switchPage('about')" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-left transition-all text-sm" id="side-nav-about">
+        <i class="fas fa-circle-info text-base w-5 text-center text-sky-500"></i>
+        <span data-i18n="navAbout">About App</span>
+      </button>
+      <button onclick="switchPage('contact')" class="nav-item w-full flex items-center gap-3 px-4 py-3 rounded-xl font-semibold text-left transition-all text-sm" id="side-nav-contact">
+        <i class="fas fa-circle-question text-base w-5 text-center text-cyan-500"></i>
+        <span data-i18n="navContact">အကူအညီ</span>
+      </button>
+    </nav>
+
+    <div class="p-4 border-t border-[var(--border-color)] text-[10px] text-stone-400 flex items-center justify-between">
+      <span>Galaxy Tunnel</span>
+      <span id="sidebar-version-tag" class="font-mono font-bold">v1.0.0</span>
+    </div>
+  </div>
+
+  <div id="sidebar-overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black/40 backdrop-blur-sm hidden z-40"></div>
+
+  <!-- HEADER BAR -->
+  <header class="sticky top-0 z-30 bg-[var(--bg-secondary)]/90 backdrop-blur-md border-b border-[var(--border-color)] px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <button onclick="toggleSidebar()" class="p-2 -ml-2 rounded-lg hover:bg-stone-100 dark:hover:bg-zinc-800 transition-colors">
+        <i class="fas fa-bars text-xl"></i>
+      </button>
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600/20 to-cyan-500/20 border border-blue-500/30 flex items-center justify-center shrink-0">
+          <svg viewBox="0 0 64 64" class="w-5 h-5" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="24" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="14 8"/>
+            <g transform="rotate(42 32 32)">
+              <path d="M22 36 L14 47 L22 45 Z" fill="#06b6d4"/>
+              <path d="M42 36 L50 47 L42 45 Z" fill="#06b6d4"/>
+              <path d="M32 7 C24 15 22 28 23 45 L41 45 C42 28 40 15 32 7 Z" fill="#3b82f6"/>
+              <circle cx="32" cy="27" r="4.5" fill="#ffffff"/>
+              <path d="M27 46 L32 56 L37 46 Z" fill="#22d3ee"/>
+            </g>
+          </svg>
+        </div>
+        <span class="font-extrabold text-lg tracking-tight" data-i18n="headerTitle">Galaxy Tunnel</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1 bg-stone-100 dark:bg-zinc-800 p-1 rounded-lg">
+      <button id="lang-my" onclick="setLanguage('my')" class="px-2.5 py-1 text-xs font-bold rounded-md transition-all">MY</button>
+      <button id="lang-en" onclick="setLanguage('en')" class="px-2.5 py-1 text-xs font-bold rounded-md transition-all">EN</button>
+    </div>
+  </header>
+
+  <main class="max-w-2xl mx-auto px-4 pt-4">
+
+    <!-- 1. SERVERS PAGE -->
+    <section id="page-servers" class="page-view block space-y-4">
+
+      <!-- VPN DASHBOARD HUD -->
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-5 flex flex-col items-center relative overflow-hidden shadow-sm">
+        <div class="text-[10px] uppercase font-extrabold tracking-widest text-stone-400 dark:text-stone-500 mb-4">VPN Connection</div>
+
+        <div class="relative flex items-center justify-center mb-4">
+          <div id="vpn-pulse" class="absolute w-32 h-32 rounded-full bg-emerald-500/10 dark:bg-emerald-400/5 hidden pulse-effect"></div>
+          <button id="vpn-power-btn" onclick="toggleVPN()" class="relative z-10 w-24 h-24 rounded-full bg-stone-100 dark:bg-zinc-800 border-4 border-stone-200 dark:border-zinc-700 flex flex-col items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95">
+            <i id="vpn-icon" class="fas fa-power-off text-2xl text-stone-400 dark:text-stone-500 transition-colors"></i>
+            <span id="vpn-status-text" class="text-[8px] font-black tracking-widest text-stone-400 dark:text-stone-500 mt-2">OFFLINE</span>
+          </button>
+        </div>
+
+        <div class="w-full text-center border-t border-[var(--border-color)] pt-3 space-y-0.5">
+          <div class="text-[8px] text-stone-400 dark:text-stone-500 uppercase font-bold tracking-wider" data-i18n="selectedServer">Selected Server</div>
+          <h4 id="hud-server-name" class="font-extrabold text-sm text-[var(--text-primary)]">SG-01 (VLESS)</h4>
+          <p id="hud-server-desc" class="text-[11px] text-stone-500 dark:text-stone-400">Singapore - High Speed</p>
+        </div>
+
+        <div id="vpn-telemetry" class="w-full grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-[var(--border-color)] hidden text-center">
+          <div>
+            <div class="text-[8px] text-stone-400 uppercase font-bold" data-i18n="duration">Duration</div>
+            <div id="telemetry-timer" class="font-mono font-bold text-[11px] mt-0.5">00:00:00</div>
+          </div>
+          <div>
+            <div class="text-[8px] text-emerald-500 uppercase font-bold">DL</div>
+            <div id="telemetry-dl" class="font-mono font-bold text-[11px] mt-0.5">0.0 KB/s</div>
+          </div>
+          <div>
+            <div class="text-[8px] text-indigo-500 uppercase font-bold">UL</div>
+            <div id="telemetry-ul" class="font-mono font-bold text-[11px] mt-0.5">0.0 KB/s</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MANUAL SERVER UPDATE -->
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl px-4 py-3 shadow-sm">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+            <i class="fas fa-cloud-arrow-down text-sm"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="text-xs font-extrabold">Server Update</div>
+            <div id="server-update-status" class="text-[9px] text-stone-400 truncate">Manual update only · No auto-connect</div>
+          </div>
+          <button id="server-update-btn" onclick="manualUpdateServers(event)" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-extrabold transition-all active:scale-95 shrink-0">
+            <i class="fas fa-rotate mr-1"></i><span>Update</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- COLLAPSIBLE SERVER LIST TOGGLE -->
+      <div class="flex items-center justify-between bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl px-4 py-3 cursor-pointer shadow-sm" onclick="toggleServerList()">
+        <div class="flex items-center gap-2">
+          <i class="fas fa-list-ul text-blue-500 text-sm"></i>
+          <span class="text-xs font-bold" data-i18n="selectServerLabel">Server List</span>
+        </div>
+        <i id="server-list-toggle-icon" class="fas fa-chevron-down text-stone-400 text-xs transition-transform"></i>
+      </div>
+
+      <div id="server-list-container" class="space-y-3 hidden">
+        <div class="flex gap-2">
+          <div class="relative flex-1">
+            <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 text-xs"></i>
+            <input type="text" id="server-search" oninput="filterServers()" placeholder="Search..." class="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-[var(--bg-secondary)] border border-[var(--border-color)] focus:outline-none">
+          </div>
+          <button onclick="loadServersFromURL()" class="px-3 py-2 rounded-xl bg-stone-100 dark:bg-zinc-800 text-xs font-bold transition-all">
+            <i class="fas fa-rotate"></i>
+          </button>
+        </div>
+
+        <div id="servers-list" class="space-y-2 max-h-[400px] overflow-y-auto pr-1">
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 2. IMPORT PAGE -->
+    <section id="page-import" class="page-view hidden space-y-5">
+      <div class="text-center space-y-1">
+        <h1 class="text-3xl font-black tracking-tight" data-i18n="importTitle">Import Config</h1>
+        <p class="text-xs font-medium text-stone-500 dark:text-stone-400" data-i18n="importSubtitle">Add your custom configurations</p>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button onclick="startQrImport()" class="text-left p-4 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-color)] shadow-sm hover:border-blue-400 transition-all active:scale-[.98]">
+          <span class="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center"><i class="fas fa-qrcode text-lg"></i></span>
+          <span class="block mt-3 text-xs font-extrabold">Import from QR code</span>
+          <span class="block mt-1 text-[10px] leading-relaxed text-stone-400">Scan a configuration QR code</span>
+        </button>
+        <button onclick="importFromClipboard()" class="text-left p-4 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-color)] shadow-sm hover:border-emerald-400 transition-all active:scale-[.98]">
+          <span class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><i class="fas fa-clipboard text-lg"></i></span>
+          <span class="block mt-3 text-xs font-extrabold">Import from Clipboard</span>
+          <span class="block mt-1 text-[10px] leading-relaxed text-stone-400">Paste copied server links</span>
+        </button>
+        <button onclick="openLocalConfigPicker()" class="text-left p-4 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-color)] shadow-sm hover:border-violet-400 transition-all active:scale-[.98]">
+          <span class="w-10 h-10 rounded-xl bg-violet-500/10 text-violet-500 flex items-center justify-center"><i class="fas fa-folder-open text-lg"></i></span>
+          <span class="block mt-3 text-xs font-extrabold">Import from local file</span>
+          <span class="block mt-1 text-[10px] leading-relaxed text-stone-400">Choose a text or URI list file</span>
+        </button>
+      </div>
+
+      <input id="local-config-file" type="file" accept="*/*" class="webview-file-input" onchange="importLocalConfigFile(event)">
+      <input id="qr-image-file" type="file" accept="image/*" class="webview-file-input" onchange="decodeQrImageFile(event)">
+
+      <div id="import-status" class="hidden rounded-xl border px-3 py-2 text-[10px] font-semibold" role="status" aria-live="polite"></div>
+
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm space-y-2">
+        <label for="import-config-input" class="block text-xs font-extrabold">Config URI(s)</label>
+        <p class="text-[10px] text-stone-400">Review or edit links here. Multiple links can be placed on separate lines.</p>
+        <textarea id="import-config-input" rows="3" class="w-full p-3 rounded-xl text-xs font-mono bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none focus:ring-1 focus:ring-blue-500/30" placeholder="vless://...&#10;vmess://..."></textarea>
+      </div>
+
+      <details id="custom-protocol-editor" class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl shadow-sm overflow-hidden">
+        <summary class="cursor-pointer list-none p-4 flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0"><i class="fas fa-sliders text-lg"></i></span>
+          <span class="flex-1 min-w-0">
+            <span class="block text-xs font-extrabold">Custom Protocol Builder</span>
+            <span class="block mt-1 text-[10px] text-stone-400">Create a link manually or edit a pasted URI</span>
+          </span>
+          <i class="fas fa-chevron-down text-[10px] text-stone-400"></i>
+        </summary>
+        <div class="border-t border-[var(--border-color)] p-4 space-y-4">
+          <div>
+            <div class="text-[9px] font-black uppercase tracking-wider text-stone-400 mb-2">Protocol</div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="editor-protocol-tabs">
+              <button type="button" data-editor-protocol="VLESS" onclick="selectEditorProtocol('VLESS')" class="editor-tab py-2.5 rounded-xl text-[10px] font-extrabold">VLESS</button>
+              <button type="button" data-editor-protocol="VMESS" onclick="selectEditorProtocol('VMESS')" class="editor-tab py-2.5 rounded-xl text-[10px] font-extrabold">VMess</button>
+              <button type="button" data-editor-protocol="TROJAN" onclick="selectEditorProtocol('TROJAN')" class="editor-tab py-2.5 rounded-xl text-[10px] font-extrabold">Trojan</button>
+              <button type="button" data-editor-protocol="SS" onclick="selectEditorProtocol('SS')" class="editor-tab py-2.5 rounded-xl text-[10px] font-extrabold">Shadowsocks</button>
+            </div>
+          </div>
+          <input type="hidden" id="editor-protocol" value="VLESS">
+          <div id="editor-transport-wrap" class="space-y-2">
+            <div class="text-[9px] font-black uppercase tracking-wider text-stone-400">Transport / Network</div>
+            <div id="editor-transport-tabs" class="grid grid-cols-4 gap-2"></div>
+            <input type="hidden" id="editor-transport" value="ws">
+          </div>
+          <div id="protocol-editor-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <button onclick="loadConfigIntoEditor()" class="py-2.5 rounded-xl bg-stone-100 dark:bg-zinc-800 text-[10px] font-bold"><i class="fas fa-pen-to-square mr-1.5"></i>Edit URI in box</button>
+            <button onclick="buildConfigFromEditor()" class="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold"><i class="fas fa-link mr-1.5"></i>Build URI</button>
+          </div>
+          <p class="text-[9px] leading-relaxed text-stone-400">Required fields depend on the protocol. Transport settings must match the server.</p>
+        </div>
+      </details>
+
+      <button onclick="saveImportedConfig()" class="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs transition-all flex items-center justify-center gap-2 shadow-sm">
+        <i class="fas fa-plus"></i><span>Save Config(s)</span>
+      </button>
+
+      <div class="space-y-3 pt-1">
+        <h3 class="text-[10px] font-black uppercase tracking-wider text-stone-400">Imported Configs</h3>
+        <div id="imported-configs-list" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- QR SCAN MODAL -->
+    <div id="qr-scan-modal" class="fixed inset-0 z-[100] hidden bg-black/75 backdrop-blur-sm p-4 flex items-center justify-center" role="dialog" aria-modal="true" aria-labelledby="qr-scan-title">
+      <div class="w-full max-w-sm rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-color)] p-4 shadow-2xl space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 id="qr-scan-title" class="text-sm font-extrabold">Scan QR code</h2>
+          <button onclick="stopQrScanner()" class="w-8 h-8 rounded-lg bg-stone-100 dark:bg-zinc-800 text-stone-500" aria-label="Close scanner"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="relative aspect-square rounded-xl overflow-hidden bg-black flex items-center justify-center">
+          <video id="qr-video" class="w-full h-full object-cover" autoplay playsinline muted></video>
+          <div id="qr-camera-placeholder" class="absolute px-6 text-center text-[10px] text-white/80">Camera preview will appear here.</div>
+        </div>
+        <p id="qr-scan-status" class="text-[10px] text-stone-500 text-center" aria-live="polite">Point the camera at a server QR code.</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="openQrImagePicker()" class="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+            <i class="fas fa-image"></i><span>QR Image</span>
+          </button>
+          <button onclick="stopQrScanner()" class="w-full py-2.5 rounded-xl bg-stone-100 dark:bg-zinc-800 text-xs font-bold">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. SETTINGS PAGE -->
+    <section id="page-settings" class="page-view hidden space-y-6">
+      <div class="text-center space-y-1">
+        <h1 class="text-3xl font-black tracking-tight" data-i18n="settingsTitle">Settings</h1>
+        <p class="text-xs font-medium text-stone-500 dark:text-stone-400" data-i18n="settingsSubtitle">Customize your experience</p>
+      </div>
+
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-5 space-y-5 shadow-sm">
+
+        <!-- Connection Mode -->
+        <div class="space-y-3">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase tracking-widest"><i class="fas fa-network-wired mr-2 text-indigo-500"></i>Connection Mode</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="conn-mode-vpn-btn" onclick="setConnMode('VPN')" class="py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2">
+              <i class="fas fa-shield-alt text-emerald-500"></i> <span>VPN Mode</span>
+            </button>
+            <button id="conn-mode-proxy-btn" onclick="setConnMode('PROXY')" class="py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2">
+              <i class="fas fa-plug text-amber-500"></i> <span>Proxy Mode</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Bypass Mode -->
+        <div class="space-y-3 border-t border-[var(--border-color)] pt-5">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase tracking-widest"><i class="fas fa-route mr-2 text-cyan-500"></i>Bypass Mode (Routing Rules)</label>
+          <select id="bypass-mode-select" onchange="saveAllCoreSettings()" class="w-full p-3 rounded-xl text-xs bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none">
+            <option value="GLOBAL">Full Tunnel (Route all traffic through VPN)</option>
+            <option value="LAN_CHINA">Bypass LAN & Mainland China</option>
+            <option value="LAN">Bypass LAN (Local IPs Direct)</option>
+          </select>
+        </div>
+
+        <!-- DoH and Direct DNS Settings -->
+        <div class="space-y-3 border-t border-[var(--border-color)] pt-5">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase tracking-widest"><i class="fas fa-globe mr-2 text-blue-500"></i>DNS Settings (DoH & Direct DNS)</label>
+
+          <div>
+            <span class="text-[10px] font-bold text-stone-400">DNS Presets</span>
+            <select id="dns-preset-select" onchange="applyDnsPreset()" class="w-full mt-1 p-2.5 rounded-xl text-xs bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none font-bold">
+              <option value="CUSTOM">Custom DNS Configuration</option>
+              <option value="CLOUDFLARE">Cloudflare DoH</option>
+              <option value="GOOGLE">Google DoH</option>
+              <option value="QUAD9">Quad9 DoH</option>
+              <option value="ADGUARD">AdGuard DoH</option>
+              <option value="ALIDNS">AliDNS DoH</option>
+            </select>
+          </div>
+
+          <div class="space-y-2 pt-1">
+            <div>
+              <label class="block text-[9px] font-extrabold text-stone-400">Remote DNS (DoH URL through VPN)</label>
+              <input type="text" id="dns-input" value="https://cloudflare-dns.com/dns-query" onchange="saveDnsSetting()" class="w-full mt-1 p-2.5 rounded-xl text-xs bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none" placeholder="https://dns.google/dns-query">
+            </div>
+            <div>
+              <label class="block text-[9px] font-extrabold text-stone-400">Direct / Bypass DNS (IP addresses only)</label>
+              <input type="text" id="direct-dns-input" value="1.1.1.1, 1.0.0.1" onchange="saveDnsSetting()" class="w-full mt-1 p-2.5 rounded-xl text-xs bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none" placeholder="1.1.1.1, 1.0.0.1">
+            </div>
+          </div>
+          <p class="text-[9px] text-stone-400"><i class="fas fa-info-circle mr-1 text-blue-400"></i>Remote field accepts one DoH HTTPS URL. Direct / Bypass accepts comma-separated DNS IP addresses. Do not mix the two formats.</p>
+        </div>
+
+        <!-- Split Tunneling -->
+        <div class="space-y-3 border-t border-[var(--border-color)] pt-5">
+          <div class="flex items-center justify-between">
+            <label class="block text-[10px] font-bold text-stone-500 uppercase tracking-widest"><i class="fas fa-filter mr-2 text-emerald-500"></i>App Filter (Split Tunnel)</label>
+            <button onclick="openAppSelector()" class="text-[10px] font-bold text-blue-500 hover:underline">Select Apps</button>
+          </div>
+          <div id="selected-apps-count" class="text-[10px] text-stone-400">0 apps selected</div>
+        </div>
+
+        <!-- Core Advanced Settings -->
+        <div class="space-y-3 border-t border-[var(--border-color)] pt-5">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase tracking-widest"><i class="fas fa-microchip mr-2 text-purple-500"></i>Core Settings</label>
+
+          <div class="space-y-3">
+            <div>
+              <span class="text-[10px] font-semibold text-stone-400">Domain Strategy</span>
+              <select id="domain-strategy-select" onchange="saveAllCoreSettings()" class="w-full mt-1 p-2.5 rounded-xl text-xs bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none">
+                <option value="IPIfNonMatch">IPIfNonMatch (Default)</option>
+                <option value="AsIs">AsIs (Battery Saver - Direct Domain)</option>
+                <option value="IPOnDemand">IPOnDemand</option>
+              </select>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <div>
+                <div class="text-xs font-bold">Traffic Sniffing</div>
+                <div class="text-[9px] text-stone-400">Sniff HTTP/TLS domain names</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="sniffing-toggle" onchange="saveAllCoreSettings()" class="sr-only peer">
+                <div class="w-9 h-5 bg-stone-300 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <div>
+                <div class="text-xs font-bold">Mux (Multiplexing)</div>
+                <div class="text-[9px] text-stone-400">Combines some connections; speed and compatibility depend on the server</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="mux-toggle" onchange="saveAllCoreSettings()" class="sr-only peer">
+                <div class="w-9 h-5 bg-stone-300 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Theme selection -->
+        <div class="space-y-3 border-t border-[var(--border-color)] pt-5">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase tracking-widest"><i class="fas fa-palette mr-2 text-amber-500"></i>Theme</label>
+          <div class="grid grid-cols-2 gap-3">
+            <button id="theme-light-btn" onclick="setTheme('light')" class="py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2">
+              <i class="fas fa-sun text-amber-500"></i> <span>Light</span>
+            </button>
+            <button id="theme-dark-btn" onclick="setTheme('dark')" class="py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2">
+              <i class="fas fa-moon text-indigo-400"></i> <span>Dark</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Font sizing -->
+        <div class="space-y-3 border-t border-[var(--border-color)] pt-5">
+          <label class="block text-[10px] font-bold text-stone-500 uppercase tracking-widest"><i class="fas fa-text-height mr-2 text-pink-500"></i>Text Size</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button id="font-sm-btn" onclick="setFontSize('small')" class="py-2.5 rounded-xl border font-bold text-xs">Small</button>
+            <button id="font-md-btn" onclick="setFontSize('medium')" class="py-2.5 rounded-xl border font-bold text-xs">Medium</button>
+            <button id="font-lg-btn" onclick="setFontSize('large')" class="py-2.5 rounded-xl border font-bold text-xs">Large</button>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 4. CONNECTION LOGS PAGE (SIDEBAR TAB - DIAGNOSTICS ONLY) -->
+    <section id="page-logs" class="page-view hidden space-y-4">
+      <div class="text-center space-y-1">
+        <h1 class="text-2xl font-black tracking-tight" data-i18n="logsTitle">Connection Logs</h1>
+        <p class="text-xs font-medium text-stone-500 dark:text-stone-400" data-i18n="logsSubtitle">VPN connect/disconnect events and session duration</p>
+      </div>
+
+      <!-- Privacy Guarantee Notice -->
+      <div class="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3.5 flex items-start gap-3">
+        <i class="fas fa-shield-halved text-emerald-500 mt-0.5 text-sm"></i>
+        <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]" data-i18n="logsPrivacyNote">
+          VPN ချိတ်ဆက်မှုနှင့် ပြတ်တောက်မှုကို တစ်ကြိမ်စီ၊ ချိတ်ဆက်ထားသည့်ကြာချိန်နှင့်အတူ ဖုန်းထဲ၌ ယာယီမှတ်တမ်းတင်ထားပါသည်။ Website နှင့် browsing history များကို မမှတ်တမ်းတင်ပါ။
+        </p>
+      </div>
+
+      <!-- Filter & Action Controls -->
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-3 space-y-3 shadow-sm">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-1.5 flex-wrap" id="log-filter-bar">
+            <button onclick="setLogFilter('ALL')" data-log-filter="ALL" class="px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold bg-blue-600 text-white" data-i18n="logFilterAll">All</button>
+            <button onclick="setLogFilter('VPN')" data-log-filter="VPN" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-stone-100 dark:bg-zinc-800 text-stone-500">VPN</button>
+            <button onclick="setLogFilter('NET')" data-log-filter="NET" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-stone-100 dark:bg-zinc-800 text-stone-500">Network</button>
+            <button onclick="setLogFilter('SYS')" data-log-filter="SYS" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-stone-100 dark:bg-zinc-800 text-stone-500">System</button>
+          </div>
+          <div class="flex items-center gap-1.5 ml-auto">
+            <button onclick="copyLogs()" class="px-2.5 py-1.5 rounded-lg bg-stone-100 dark:bg-zinc-800 text-[10px] font-bold hover:text-blue-500 transition-colors">
+              <i class="fas fa-copy mr-1"></i><span data-i18n="copyBtn">Copy</span>
+            </button>
+            <button onclick="clearLogs()" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-500 text-[10px] font-bold hover:bg-rose-500/20 transition-colors">
+              <i class="fas fa-trash-alt mr-1"></i><span data-i18n="clearBtn">Clear</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="logs-list" class="max-h-[420px] overflow-y-auto space-y-1.5 pr-1 font-mono text-[10px]"></div>
+      </div>
+    </section>
+
+    <!-- 5. PRIVACY POLICY PAGE (SIDEBAR TAB) -->
+    <section id="page-privacy" class="page-view hidden space-y-4">
+      <div class="text-center space-y-1">
+        <h1 class="text-2xl font-black tracking-tight" data-i18n="privacyTitle">Privacy Policy</h1>
+        <p class="text-xs font-medium text-stone-500 dark:text-stone-400" data-i18n="privacySubtitle">Zero-Log Commitment &amp; Transparency</p>
+      </div>
+
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-5 space-y-4 shadow-sm">
+        <div class="flex items-start gap-3">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0"><i class="fas fa-eye-slash"></i></div>
+          <div class="space-y-1">
+            <h3 class="text-xs font-extrabold" data-i18n="privZeroTitle">1. No Browsing or Traffic Logs</h3>
+            <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]" data-i18n="privZeroDesc">
+              Galaxy Tunnel သည် အသုံးပြုသူများ၏ ဝင်ရောက်ကြည့်ရှုသော Website များ၊ DNS Query များ၊ IP လိပ်စာများနှင့် Network Traffic အကြောင်းအရာများကို လုံးဝ မှတ်တမ်းတင်ခြင်း (Log လုပ်ခြင်း) မပြုလုပ်ပါ။ Account ဖွင့်ရန်၊ Email နှင့် ဖုန်းနံပါတ် ပေးရန်လည်း မလိုအပ်ပါ။
+            </p>
+          </div>
+        </div>
+
+        <div class="border-t border-[var(--border-color)] pt-4 flex items-start gap-3">
+          <div class="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0"><i class="fas fa-mobile-screen"></i></div>
+          <div class="space-y-1">
+            <h3 class="text-xs font-extrabold" data-i18n="privLocalTitle">2. Data Stored Locally on Your Device</h3>
+            <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]" data-i18n="privLocalDesc">
+              သင်ထည့်သွင်းထားသော Config Link များ၊ ဘာသာစကား/Theme ဆက်တင်များ၊ DNS/Routing ရွေးချယ်မှုများနှင့် Connection Diagnostic Log များကို သင့်ဖုန်းအတွင်း၌သာ (Local Storage) သိမ်းဆည်းထားပြီး မည်သည့် ပြင်ပ Server သို့မျှ ပေးပို့ခြင်း မရှိပါ။
+            </p>
+          </div>
+        </div>
+
+        <div class="border-t border-[var(--border-color)] pt-4 flex items-start gap-3">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0"><i class="fas fa-key"></i></div>
+          <div class="space-y-1">
+            <h3 class="text-xs font-extrabold" data-i18n="privPermTitle">3. App Permissions Usage</h3>
+            <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]" data-i18n="privPermDesc">
+              Split Tunnel (App Filter) အသုံးပြုရန်အတွက်သာ ဖုန်းထဲရှိ App စာရင်းကို စက်အတွင်း၌ ဖတ်ရှုပါသည်။ Camera နှင့် Storage ခွင့်ပြုချက်များကို သင်ကိုယ်တိုင် QR Scan ဖတ်ခြင်း (သို့) Config ဖိုင်ရွေးချယ်ခြင်း ပြုလုပ်မှသာ အသုံးပြုပါသည်။
+            </p>
+          </div>
+        </div>
+
+        <div class="border-t border-[var(--border-color)] pt-4 flex items-start gap-3">
+          <div class="w-9 h-9 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0"><i class="fas fa-server"></i></div>
+          <div class="space-y-1">
+            <h3 class="text-xs font-extrabold" data-i18n="privNodeTitle">4. Server Feeds &amp; Custom Configs</h3>
+            <p class="text-[11px] leading-relaxed text-[var(--text-secondary)]" data-i18n="privNodeDesc">
+              App သည် Server စာရင်းရယူရန် GitHub Server Feed ကိုသာ ချိတ်ဆက်ဖတ်ရှုပါသည်။ သင်ကိုယ်တိုင် ပြင်ပမှ Custom Config ထည့်သွင်းချိတ်ဆက်ပါက ထို Server ၏ ကိုယ်ပိုင်မူဝါဒအပေါ်တွင်သာ မူတည်ပါမည်။
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. ABOUT PAGE (SIDEBAR TAB) -->
+    <section id="page-about" class="page-view hidden space-y-5">
+      <div class="text-center space-y-1">
+        <h1 class="text-2xl font-black tracking-tight" data-i18n="aboutTitle">About App</h1>
+        <p class="text-xs font-medium text-stone-500 dark:text-stone-400" data-i18n="aboutSubtitle">Application &amp; Core Information</p>
+      </div>
+
+      <!-- Hero Brand Card -->
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-6 flex flex-col items-center text-center shadow-sm">
+        <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-600/20 to-cyan-500/20 border border-blue-500/30 flex items-center justify-center mb-3 shadow-sm">
+          <svg viewBox="0 0 64 64" class="w-10 h-10" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="32" cy="32" r="24" stroke="#38bdf8" stroke-opacity="0.4" stroke-width="2" stroke-dasharray="14 8"/>
+            <g transform="rotate(42 32 32)">
+              <path d="M22 36 L14 47 L22 45 Z" fill="#06b6d4"/>
+              <path d="M42 36 L50 47 L42 45 Z" fill="#06b6d4"/>
+              <path d="M32 7 C24 15 22 28 23 45 L41 45 C42 28 40 15 32 7 Z" fill="#3b82f6"/>
+              <circle cx="32" cy="27" r="4.5" fill="#ffffff"/>
+              <path d="M27 46 L32 56 L37 46 Z" fill="#22d3ee"/>
+            </g>
+          </svg>
+        </div>
+        <h2 class="text-lg font-black tracking-wide">GALAXY TUNNEL</h2>
+        <p class="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5" data-i18n="aboutTagline">Encrypted V2Ray / Xray Tunnel Client</p>
+      </div>
+
+      <!-- Version & Engine Specs -->
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl divide-y divide-[var(--border-color)] shadow-sm">
+        <div class="px-4 py-3.5 flex items-center justify-between text-xs">
+          <span class="text-stone-500 font-semibold" data-i18n="aboutAppVerLabel">App Version</span>
+          <span id="about-app-version" class="font-mono font-extrabold text-blue-500">v1.0.0</span>
+        </div>
+        <div class="px-4 py-3.5 flex items-center justify-between text-xs">
+          <span class="text-stone-500 font-semibold" data-i18n="aboutCoreVerLabel">Core Engine</span>
+          <span id="about-core-version" class="font-mono font-extrabold text-emerald-500">Xray / V2Ray Core</span>
+        </div>
+        <div class="px-4 py-3.5 flex items-center justify-between text-xs">
+          <span class="text-stone-500 font-semibold" data-i18n="aboutModeLabel">Active Tunnel Mode</span>
+          <span id="about-conn-mode" class="font-mono font-bold">VPN</span>
+        </div>
+        <div class="px-4 py-3.5 flex items-center justify-between text-xs">
+          <span class="text-stone-500 font-semibold" data-i18n="aboutUiLabel">Client Interface</span>
+          <span class="font-mono font-bold">Android WebView UI</span>
+        </div>
+      </div>
+
+      <!-- Supported Protocols -->
+      <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-4 space-y-2.5 shadow-sm">
+        <div class="text-[10px] font-black uppercase tracking-wider text-stone-400" data-i18n="aboutProtoLabel">Supported Protocols &amp; Transports</div>
+        <div class="flex flex-wrap gap-1.5">
+          <span class="px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-500 text-[10px] font-extrabold">VLESS</span>
+          <span class="px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-500 text-[10px] font-extrabold">VMess</span>
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-500 text-[10px] font-extrabold">Trojan</span>
+          <span class="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-500 text-[10px] font-extrabold">Shadowsocks</span>
+          <span class="px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-500 text-[10px] font-extrabold">TLS / Reality</span>
+          <span class="px-2.5 py-1 rounded-lg bg-purple-500/10 text-purple-500 text-[10px] font-extrabold">WS · gRPC · XHTTP</span>
+        </div>
+      </div>
+
+      <!-- Quick Links -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button onclick="switchPage('logs')" class="p-3.5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-color)] text-left hover:border-blue-400 transition-all active:scale-[.98]">
+          <i class="fas fa-terminal text-violet-500 mb-1.5 block"></i>
+          <div class="text-xs font-extrabold" data-i18n="navLogs">Connection Logs</div>
+        </button>
+        <button onclick="switchPage('privacy')" class="p-3.5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-color)] text-left hover:border-teal-400 transition-all active:scale-[.98]">
+          <i class="fas fa-user-shield text-teal-500 mb-1.5 block"></i>
+          <div class="text-xs font-extrabold" data-i18n="navPrivacy">Privacy Policy</div>
+        </button>
+      </div>
+
+      <p class="text-center text-[10px] text-stone-400 leading-relaxed px-2" data-i18n="aboutCredit">
+        Built for fast, private, and reliable encrypted network tunneling.
+      </p>
+    </section>
+
+    <!-- 7. HELP & LINKS PAGE -->
+    <section id="page-contact" class="page-view hidden space-y-6">
+      <div class="text-center space-y-1">
+        <h1 class="text-3xl font-black tracking-tight" data-i18n="contactTitle">Help &amp; Links</h1>
+        <p class="text-xs font-medium text-stone-500 dark:text-stone-400" data-i18n="contactSubtitle">Help, updates, and official links</p>
+      </div>
+
+      <div class="space-y-3">
+        <a href="https://t.me/galaxy_tunnel_mm" rel="noopener noreferrer" class="flex items-center gap-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm hover:scale-[1.01] transition-all">
+          <div class="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/30 flex items-center justify-center text-sky-500"><i class="fab fa-telegram-plane text-lg"></i></div>
+          <div class="flex-1 min-w-0"><span class="text-[8px] font-black text-stone-400 uppercase" data-i18n="contactTelegramLabel">Telegram Channel</span><div class="font-extrabold text-sm">@galaxy_tunnel_mm</div><p class="mt-1 text-[10px] text-stone-500 dark:text-stone-400" data-i18n="contactTelegramDesc">Updates and announcements</p></div>
+          <i class="fas fa-arrow-up-right-from-square text-xs text-stone-400"></i>
+        </a>
+
+        <a href="https://vpn.galaxy-tunnel.top" rel="noopener noreferrer" class="flex items-center gap-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-2xl p-4 shadow-sm hover:scale-[1.01] transition-all">
+          <div class="w-10 h-10 rounded-xl bg-indigo-500/10 flex items-center justify-center text-indigo-500"><i class="fas fa-globe text-lg"></i></div>
+          <div class="flex-1 min-w-0"><span class="text-[8px] font-black text-stone-400 uppercase" data-i18n="contactWebsiteLabel">Official Website</span><div class="font-extrabold text-sm break-all">vpn.galaxy-tunnel.top</div><p class="mt-1 text-[10px] text-stone-500 dark:text-stone-400" data-i18n="contactWebsiteDesc">Servers and service information</p></div>
+          <i class="fas fa-arrow-up-right-from-square text-xs text-stone-400"></i>
+        </a>
+      </div>
+
+      <p class="text-center text-[10px] leading-relaxed text-stone-400 px-2" data-i18n="contactNote">Telegram channel is for announcements and updates.</p>
+    </section>
+
+  </main>
+
+  <!-- APP SELECTOR MODAL -->
+  <div id="app-selector-modal" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-[var(--bg-secondary)] w-full max-w-md rounded-2xl flex flex-col max-h-[80vh] overflow-hidden shadow-2xl">
+      <div class="p-4 border-b border-[var(--border-color)] flex items-center justify-between">
+        <h3 class="font-black text-sm">Select Apps</h3>
+        <button onclick="closeAppSelector()" class="text-stone-400 hover:text-stone-600"><i class="fas fa-times"></i></button>
+      </div>
+      <div class="p-4 border-b border-[var(--border-color)]">
+        <input type="text" id="app-search" oninput="filterApps()" placeholder="Search apps..." class="w-full px-4 py-2 rounded-xl text-xs bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none">
+      </div>
+      <div id="apps-list" class="flex-1 overflow-y-auto p-2 space-y-1"></div>
+      <div class="p-4 border-t border-[var(--border-color)] flex gap-2">
+        <button onclick="saveSelectedApps()" class="flex-1 py-3 rounded-xl bg-blue-600 text-white font-bold text-xs">Save Selection</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="fixed bottom-0 left-0 right-0 z-30 bg-[var(--bg-secondary)]/95 backdrop-blur-md border-t border-[var(--border-color)] py-2 px-2 flex justify-around max-w-2xl mx-auto rounded-t-2xl shadow-xl">
+    <button onclick="switchPage('servers')" class="footer-nav-item text-blue-500 flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all" id="foot-nav-servers">
+      <i class="fas fa-server text-base"></i>
+      <span class="text-[8px] font-bold" data-i18n="navServers">Servers</span>
+    </button>
+    <button onclick="switchPage('import')" class="footer-nav-item text-stone-400 flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all" id="foot-nav-import">
+      <i class="fas fa-file-import text-base"></i>
+      <span class="text-[8px] font-bold" data-i18n="navImport">Import</span>
+    </button>
+    <button onclick="switchPage('settings')" class="footer-nav-item text-stone-400 flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all" id="foot-nav-settings">
+      <i class="fas fa-sliders text-base"></i>
+      <span class="text-[8px] font-bold" data-i18n="navSettings">Settings</span>
+    </button>
+    <button onclick="switchPage('contact')" class="footer-nav-item text-stone-400 flex flex-col items-center gap-1 py-1 px-3 rounded-xl transition-all" id="foot-nav-contact">
+      <i class="fas fa-address-book text-base"></i>
+      <span class="text-[8px] font-bold" data-i18n="navContact">Help</span>
+    </button>
+  </footer>
+
+  <script>
+    const i18n = {
+      my: {
+        sidebarHeader: "Galaxy Tunnel",
+        sideSectionMain: "အဓိက", sideSectionInfo: "မှတ်တမ်းနှင့် အချက်အလက်",
+        navServers: "ဆာဗာများ", navImport: "Import Config", navSettings: "Settings",
+        navLogs: "Connection Logs", navPrivacy: "Privacy Policy", navAbout: "About App", navContact: "အကူအညီ",
+        headerTitle: "Galaxy Tunnel", selectedServer: "ရွေးချယ်ထားသော ဆာဗာ", duration: "အသုံးပြုချိန်",
+        importTitle: "Import Config", importSubtitle: "သင်၏ v2ray config များကို ထည့်သွင်းပါ",
+        settingsTitle: "Settings", settingsSubtitle: "စိတ်ကြိုက် ပြင်ဆင်ရန်",
+        selectServerLabel: "ဆာဗာစာရင်း", pasteBtn: "Clipboard မှကူးယူပါ", saveBtn: "သိမ်းဆည်းမည်",
+        contactTitle: "အကူအညီနှင့် လင့်ခ်များ", contactSubtitle: "အကူအညီ၊ အသိပေးချက်များနှင့် တရားဝင်လင့်ခ်များ",
+        contactTelegramLabel: "Telegram Channel", contactTelegramDesc: "သတင်းနှင့် အပ်ဒိတ်များ ရယူရန် Channel သို့ဝင်ပါ",
+        contactWebsiteLabel: "တရားဝင် Website", contactWebsiteDesc: "ဆာဗာများနှင့် ဝန်ဆောင်မှုအချက်အလက်များ ကြည့်ရန်",
+        contactNote: "Telegram Channel တွင် အသိပေးချက်များနှင့် အပ်ဒိတ်များကို ဖော်ပြပေးပါမည်။",
+        offlineBanner: "Offline Mode — သိမ်းဆည်းထားသော Config များနှင့် ဆာဗာများကို သုံးနိုင်ပါသည်",
+        retryBtn: "ပြန်လည်စစ်မည်",
+        logsTitle: "Connection Logs", logsSubtitle: "VPN ချိတ်ဆက်/ပြတ်တောက်မှုနှင့် ချိတ်ဆက်ချိန်",
+        logsPrivacyNote: "VPN ချိတ်ဆက်မှုနှင့် ပြတ်တောက်မှုကို တစ်ကြိမ်စီ၊ ချိတ်ဆက်ထားသည့်ကြာချိန်နှင့်အတူ ဖုန်းထဲ၌ ယာယီမှတ်တမ်းတင်ထားပါသည်။ Website နှင့် browsing history များကို မမှတ်တမ်းတင်ပါ။",
+        logFilterAll: "အားလုံး", copyBtn: "ကူးယူမည်", clearBtn: "ရှင်းမည်",
+        privacyTitle: "Privacy Policy", privacySubtitle: "Zero-Log မူဝါဒနှင့် ပွင့်လင်းမြင်သာမှု",
+        privZeroTitle: "၁။ Browsing နှင့် Traffic များကို မှတ်တမ်းမတင်ပါ",
+        privZeroDesc: "Galaxy Tunnel သည် အသုံးပြုသူများ၏ ဝင်ရောက်ကြည့်ရှုသော Website များ၊ DNS Query များ၊ IP လိပ်စာများနှင့် Network Traffic အကြောင်းအရာများကို လုံးဝ မှတ်တမ်းတင်ခြင်း (Log လုပ်ခြင်း) မပြုလုပ်ပါ။ Account ဖွင့်ရန်၊ Email နှင့် ဖုန်းနံပါတ် ပေးရန်လည်း မလိုအပ်ပါ။",
+        privLocalTitle: "၂။ ဖုန်းအတွင်း၌သာ သိမ်းဆည်းသော အချက်အလက်များ",
+        privLocalDesc: "သင်ထည့်သွင်းထားသော Config Link များ၊ ဘာသာစကား/Theme ဆက်တင်များ၊ DNS/Routing ရွေးချယ်မှုများနှင့် Connection Diagnostic Log များကို သင့်ဖုန်းအတွင်း၌သာ (Local Storage) သိမ်းဆည်းထားပြီး မည်သည့် ပြင်ပ Server သို့မျှ ပေးပို့ခြင်း မရှိပါ။",
+        privPermTitle: "၃။ App ခွင့်ပြုချက် (Permissions) အသုံးပြုပုံ",
+        privPermDesc: "Split Tunnel (App Filter) အသုံးပြုရန်အတွက်သာ ဖုန်းထဲရှိ App စာရင်းကို စက်အတွင်း၌ ဖတ်ရှုပါသည်။ Camera နှင့် Storage ခွင့်ပြုချက်များကို သင်ကိုယ်တိုင် QR Scan ဖတ်ခြင်း (သို့) Config ဖိုင်ရွေးချယ်ခြင်း ပြုလုပ်မှသာ အသုံးပြုပါသည်။",
+        privNodeTitle: "၄။ Server Feed နှင့် ပြင်ပ Custom Config များ",
+        privNodeDesc: "App သည် Server စာရင်းရယူရန် GitHub Server Feed ကိုသာ ချိတ်ဆက်ဖတ်ရှုပါသည်။ သင်ကိုယ်တိုင် ပြင်ပမှ Custom Config ထည့်သွင်းချိတ်ဆက်ပါက ထို Server ၏ ကိုယ်ပိုင်မူဝါဒအပေါ်တွင်သာ မူတည်ပါမည်။",
+        aboutTitle: "About App", aboutSubtitle: "App နှင့် Core အချက်အလက်များ",
+        aboutTagline: "မြန်ဆန်လုံခြုံသော V2Ray / Xray Tunnel Client",
+        aboutAppVerLabel: "App ဗားရှင်း", aboutCoreVerLabel: "Core အင်ဂျင်",
+        aboutModeLabel: "လက်ရှိ Tunnel ပုံစံ", aboutUiLabel: "Client အမျိုးအစား",
+        aboutProtoLabel: "ပံ့ပိုးထားသော Protocol များ",
+        aboutCredit: "လုံခြုံမြန်ဆန်သော Encrypted Tunnel ချိတ်ဆက်မှုအတွက် တည်ဆောက်ထားပါသည်။"
+      },
+      en: {
+        sidebarHeader: "Galaxy Tunnel",
+        sideSectionMain: "Main", sideSectionInfo: "Diagnostics & Info",
+        navServers: "Servers", navImport: "Import Config", navSettings: "Settings",
+        navLogs: "Connection Logs", navPrivacy: "Privacy Policy", navAbout: "About App", navContact: "Help",
+        headerTitle: "Galaxy Tunnel", selectedServer: "Selected Server", duration: "Duration",
+        importTitle: "Import Config", importSubtitle: "Add your custom configurations",
+        settingsTitle: "Settings", settingsSubtitle: "Customize your experience",
+        selectServerLabel: "Server List", pasteBtn: "Paste from Clipboard", saveBtn: "Save Configuration",
+        contactTitle: "Help & Links", contactSubtitle: "Help, updates, and official links",
+        contactTelegramLabel: "Telegram Channel", contactTelegramDesc: "Join the channel for announcements and updates",
+        contactWebsiteLabel: "Official Website", contactWebsiteDesc: "Browse servers and service information",
+        contactNote: "The Telegram channel is used for announcements and updates.",
+        offlineBanner: "Offline mode — saved configs and cached servers are available.",
+        retryBtn: "Retry",
+        logsTitle: "Connection Logs", logsSubtitle: "VPN connect/disconnect events and session duration",
+        logsPrivacyNote: "VPN connect and disconnect events are recorded once per session with the session duration, temporarily on this device. Websites and browsing history are not logged.",
+        logFilterAll: "All", copyBtn: "Copy", clearBtn: "Clear",
+        privacyTitle: "Privacy Policy", privacySubtitle: "Zero-Log Commitment & Transparency",
+        privZeroTitle: "1. No Browsing or Traffic Logs",
+        privZeroDesc: "Galaxy Tunnel does not collect, monitor, or log your browsing history, visited websites, DNS queries, or network traffic payloads. No account, email, or phone number is required.",
+        privLocalTitle: "2. Data Stored Locally on Your Device",
+        privLocalDesc: "Your imported config URIs, language/theme preferences, DNS/routing settings, and temporary diagnostic connection logs remain strictly on your device and are never sent to external servers.",
+        privPermTitle: "3. App Permissions Usage",
+        privPermDesc: "Installed app list is read locally solely for Split Tunneling (App Filter). Camera and storage permissions are only requested when you explicitly scan a QR code or select a local config file.",
+        privNodeTitle: "4. Server Feeds & Custom Configs",
+        privNodeDesc: "The client fetches its public node list from the GitHub server feed. When connecting via user-imported third-party configs, traffic handling follows the policies of the server operator you chose.",
+        aboutTitle: "About App", aboutSubtitle: "Application & Core Information",
+        aboutTagline: "Encrypted V2Ray / Xray Tunnel Client",
+        aboutAppVerLabel: "App Version", aboutCoreVerLabel: "Core Engine",
+        aboutModeLabel: "Active Tunnel Mode", aboutUiLabel: "Client Interface",
+        aboutProtoLabel: "Supported Protocols & Transports",
+        aboutCredit: "Built for fast, private, and reliable encrypted network tunneling."
+      }
+    };
+
+    const STATIC_MY_TRANSLATIONS = {
+      "Initializing...": "စတင်ပြင်ဆင်နေသည်...",
+      "Synchronizing Servers...": "ဆာဗာများကို ချိတ်ဆက်ရယူနေသည်...",
+      "VPN Connection": "VPN ချိတ်ဆက်မှု",
+      "OFFLINE": "ချိတ်ဆက်ထားခြင်းမရှိ",
+      "Selected Server": "ရွေးချယ်ထားသော ဆာဗာ",
+      "Server Update": "ဆာဗာ အပ်ဒိတ်",
+      "Manual update only · No auto-connect": "ကိုယ်တိုင် အပ်ဒိတ်သာ · အလိုအလျောက် မချိတ်ပါ",
+      "Update": "အပ်ဒိတ်",
+      "Updating...": "အပ်ဒိတ်လုပ်နေသည်...",
+      "Fetching latest servers from GitHub...": "GitHub မှ ဆာဗာအသစ်များ ရယူနေသည်...",
+      "Server List": "ဆာဗာစာရင်း",
+      "Search...": "ရှာဖွေရန်...",
+      "Import Config": "Config ထည့်သွင်းရန်",
+      "Paste from Clipboard": "Clipboard မှ ကူးယူရန်",
+      "Save Configuration": "Config သိမ်းဆည်းရန်",
+      "Imported Configs": "ထည့်သွင်းထားသော Config များ",
+      "Connection Mode": "ချိတ်ဆက်မှုပုံစံ",
+      "VPN Mode": "VPN ပုံစံ",
+      "Proxy Mode": "Proxy ပုံစံ",
+      "Bypass Mode (Routing Rules)": "Bypass ပုံစံ (လမ်းကြောင်းစည်းမျဉ်းများ)",
+      "Full Tunnel (Route all traffic through VPN)": "Full Tunnel (Traffic အားလုံးကို VPN မှတစ်ဆင့် ပို့ရန်)",
+      "Bypass LAN & Mainland China": "LAN နှင့် Mainland China ကို ကျော်ရန်",
+      "Bypass LAN (Local IPs Direct)": "LAN ကို ကျော်ရန် (Local IP များ Direct)",
+      "DNS Setting": "DNS ဆက်တင်",
+      "DNS Settings (DoH & Direct DNS)": "DNS ဆက်တင် (DoH နှင့် Direct DNS)",
+      "DNS Presets": "DNS အဆင်သင့်ရွေးချယ်မှုများ",
+      "Custom DNS Configuration": "စိတ်ကြိုက် DNS ပြင်ဆင်မှု",
+      "Cloudflare DoH": "Cloudflare DoH",
+      "Google DoH": "Google DoH",
+      "Quad9 DoH": "Quad9 DoH",
+      "AdGuard DoH": "AdGuard DoH",
+      "AliDNS DoH": "AliDNS DoH",
+      "Remote DNS (DoH URL through VPN)": "Remote DNS (VPN မှတစ်ဆင့် DoH URL)",
+      "Direct / Bypass DNS (IP addresses only)": "Direct / Bypass DNS (IP လိပ်စာများသာ)",
+      "Remote field accepts one DoH HTTPS URL. Direct / Bypass accepts comma-separated DNS IP addresses. Do not mix the two formats.": "Remote နေရာတွင် DoH HTTPS URL တစ်ခုသာ ထည့်ပါ။ Direct / Bypass နေရာတွင် DNS IP လိပ်စာများကို ကော်မာဖြင့် ခွဲထည့်ပါ။ ပုံစံနှစ်မျိုးကို တစ်နေရာတည်းတွင် မရောပါနှင့်။",
+      "App Filter (Split Tunnel)": "App Filter (Split Tunnel)",
+      "Select Apps": "App များ ရွေးချယ်ရန်",
+      "Core Settings": "Core ဆက်တင်များ",
+      "Domain Strategy": "Domain Strategy",
+      "IPIfNonMatch (Default)": "IPIfNonMatch (မူလ)",
+      "AsIs (Battery Saver - Direct Domain)": "AsIs (Battery ချွေတာရန် - Direct Domain)",
+      "Traffic Sniffing": "Traffic စစ်ဆေးခြင်း",
+      "Sniff HTTP/TLS domain names": "HTTP/TLS domain name များကို စစ်ဆေးရန်",
+      "Mux (Multiplexing)": "Mux (Multiplexing)",
+      "Combines some connections; speed and compatibility depend on the server": "ချိတ်ဆက်မှုအချို့ကို ပေါင်းစည်းသည်။ မြန်နှုန်းနှင့် ကိုက်ညီမှုသည် ဆာဗာပေါ်မူတည်သည်",
+      "Theme": "အပြင်အဆင်",
+      "Light": "အလင်း",
+      "Dark": "အမှောင်",
+      "Text Size": "စာလုံးအရွယ်အစား",
+      "Small": "သေး",
+      "Medium": "အလယ်",
+      "Large": "ကြီး",
+      "Contact Us": "ဆက်သွယ်ရန်",
+      "Reach us via Telegram": "Telegram မှ ဆက်သွယ်ရန်",
+      "Save Selection": "ရွေးချယ်မှု သိမ်းဆည်းရန်",
+      "Search apps...": "App များ ရှာဖွေရန်...",
+      "ACTIVE": "အသုံးပြုနေသည်",
+      "CHECKING": "စစ်ဆေးနေသည်",
+      "ONLINE": "အွန်လိုင်း",
+      "SLOW": "နှေးနေသည်",
+      "OFFLINE": "အော့ဖ်လိုင်း",
+      "NOT CHECKED": "မစစ်ဆေးရသေး",
+      "No auto-connect": "အလိုအလျောက် မချိတ်ပါ",
+      "Offline Mode — သိမ်းဆည်းထားသော Config များနှင့် ဆာဗာများကို သုံးနိုင်ပါသည်": "Offline Mode — သိမ်းဆည်းထားသော Config များနှင့် ဆာဗာများကို သုံးနိုင်ပါသည်",
+      "Retry": "ပြန်လည်စစ်မည်",
+      "Custom Xray Configuration": "စိတ်ကြိုက် Xray Config ပြင်ဆင်ရန်",
+      "Edit pasted URI": "ကူးယူထားသော URI ကို ပြင်မည်",
+      "Build URI": "URI တည်ဆောက်မည်",
+      "Import from QR code": "QR ကုဒ်မှ ထည့်သွင်းရန်",
+      "Scan a configuration QR code": "Config QR ကုဒ်ကို Scan လုပ်ရန်",
+      "Import from Clipboard": "Clipboard မှ ထည့်သွင်းရန်",
+      "Paste copied server links": "ကူးယူထားသော Server link များ ထည့်ရန်",
+      "Import from local file": "စက်ထဲရှိဖိုင်မှ ထည့်သွင်းရန်",
+      "Choose a text or URI list file": "စာသားဖိုင် သို့မဟုတ် URI စာရင်းဖိုင် ရွေးရန်",
+      "Config URI(s)": "Config URI များ",
+      "Review or edit links here. Multiple links can be placed on separate lines.": "Link များကို စစ်ဆေးပြင်ဆင်နိုင်သည်။ Link အများအပြားကို တစ်ကြောင်းစီ ထည့်ပါ။",
+      "Custom Protocol Builder": "စိတ်ကြိုက် Protocol တည်ဆောက်ရန်",
+      "Create a link manually or edit a pasted URI": "Link ကို ကိုယ်တိုင်တည်ဆောက်ပါ သို့မဟုတ် ထည့်ထားသော URI ကို ပြင်ပါ။",
+      "Protocol": "Protocol",
+      "Transport / Network": "Transport / Network",
+      "Edit URI in box": "အကွက်ထဲရှိ URI ကို ပြင်ရန်",
+      "Required fields depend on the protocol. Transport settings must match the server.": "လိုအပ်သောအကွက်များသည် Protocol ပေါ်မူတည်သည်။ Transport ဆက်တင်သည် Server နှင့် ကိုက်ညီရမည်။",
+      "Save Config(s)": "Config များ သိမ်းဆည်းရန်",
+      "Scan QR code": "QR ကုဒ် Scan လုပ်ရန်",
+      "Camera preview will appear here.": "ကင်မရာမြင်ကွင်းကို ဤနေရာတွင် ပြပါမည်။",
+      "Point the camera at a server QR code.": "Server QR ကုဒ်ကို ကင်မရာဖြင့် ချိန်ပါ။",
+      "QR Image": "QR ပုံရွေးမည်",
+      "Cancel": "မလုပ်တော့ပါ"
+    };
+
+    function uiText(en, my) {
+      return currentLanguage === 'my' ? (my || STATIC_MY_TRANSLATIONS[en] || en) : en;
+    }
+
+    function applyStaticLanguage() {
+      const elements = document.querySelectorAll('body *');
+      elements.forEach(el => {
+        if (el.closest('svg') || el.closest('#splash-screen') || el.closest('#logs-list')) return;
+        if (el.hasAttribute('data-i18n')) return;
+        if (el.children.length === 0) {
+          const original = el.dataset.enText || el.textContent.trim();
+          if (!original) return;
+          el.dataset.enText = original;
+          const translated = currentLanguage === 'my' ? STATIC_MY_TRANSLATIONS[original] : original;
+          if (translated) el.textContent = translated;
+        } else {
+          Array.from(el.childNodes).forEach(node => {
+            if (node.nodeType !== Node.TEXT_NODE) return;
+            const current = node.textContent.trim();
+            if (!current) return;
+            const english = Object.keys(STATIC_MY_TRANSLATIONS).find(key => STATIC_MY_TRANSLATIONS[key] === current) || current;
+            const translated = currentLanguage === 'my' ? (STATIC_MY_TRANSLATIONS[english] || english) : english;
+            if (translated !== current) node.textContent = node.textContent.replace(current, translated);
+          });
+        }
+      });
+      const placeholders = {
+        '#server-search': ['Search...', 'ရှာဖွေရန်...'],
+        '#app-search': ['Search apps...', 'App များ ရှာဖွေရန်...']
+      };
+      Object.entries(placeholders).forEach(([selector, values]) => {
+        const input = document.querySelector(selector);
+        if (input) input.placeholder = currentLanguage === 'my' ? values[1] : values[0];
+      });
+      if (typeof renderServersList === 'function' && servers.length) renderServersList();
+      if (typeof renderImportedConfigsList === 'function') renderImportedConfigsList();
+    }
+
+    const DEFAULT_SERVERS = [];
+
+    let currentLanguage = localStorage.getItem('galaxy_lang') || 'my';
+    let currentTheme = localStorage.getItem('galaxy_theme') || 'dark';
+    let currentFontSize = localStorage.getItem('galaxy_font') || 'medium';
+    let lastSelectedConfig = localStorage.getItem('galaxy_selected_config') || '';
+    let servers = [];
+    let activeServerIndex = 0;
+    let importedConfigs = JSON.parse(localStorage.getItem('galaxy_imports') || '[]');
+    let allApps = [];
+    let selectedApps = JSON.parse(localStorage.getItem('galaxy_selected_apps') || '[]');
+
+    let currentPage = 'servers';
+    let vpnConnected = false;
+    let splashDismissed = false;
+    let visualProgress = 0;
+    let targetProgress = 0;
+    let progressRaf = null;
+
+    // === CONNECTION & STATUS DIAGNOSTIC LOGS (NO BROWSING DATA, LOCAL SESSION ONLY) ===
+    const MAX_LOGS = 60;
+    const LOG_DUPLICATE_WINDOW_MS = 8000;
+    let connectionLogs = [];
+    let activeLogFilter = 'ALL';
+    let vpnSessionActive = false;
+    let vpnSessionStartedAt = 0;
+    let disconnectRequestedByUser = false;
+    const recentLogKeys = new Map();
+    let logRenderRaf = 0;
+
+    function queueLogsRender() {
+      if (logRenderRaf || currentPage !== 'logs') return;
+      const schedule = window.requestAnimationFrame || (callback => setTimeout(callback, 16));
+      logRenderRaf = schedule(() => {
+        logRenderRaf = 0;
+        if (currentPage === 'logs') renderLogsList();
+      });
+    }
+
+    function addConnectionLog(level, category, message, force = false) {
+      const normalizedLevel = String(level || 'INFO').toUpperCase();
+      const normalizedCategory = String(category || 'SYS').toUpperCase();
+      const normalizedMessage = String(message || '').trim().slice(0, 500);
+      const nowMs = Date.now();
+      const signature = `${normalizedLevel}|${normalizedCategory}|${normalizedMessage}`;
+      const previousAt = recentLogKeys.get(signature) || 0;
+      if (!force && nowMs - previousAt < LOG_DUPLICATE_WINDOW_MS) return false;
+      recentLogKeys.set(signature, nowMs);
+      if (recentLogKeys.size > 200) {
+        for (const [key, seenAt] of recentLogKeys) {
+          if (nowMs - seenAt > LOG_DUPLICATE_WINDOW_MS) recentLogKeys.delete(key);
+        }
+      }
+
+      const now = new Date(nowMs);
+      const time = now.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      connectionLogs.unshift({
+        id: nowMs + '-' + Math.random().toString(36).slice(2, 6),
+        time,
+        level: normalizedLevel,
+        category: normalizedCategory,
+        message: normalizedMessage
+      });
+      if (connectionLogs.length > MAX_LOGS) connectionLogs.length = MAX_LOGS;
+      const badge = document.getElementById('sidebar-log-count');
+      if (badge) badge.textContent = connectionLogs.length;
+      queueLogsRender();
+      return true;
+    }
+
+    // Ignore raw native heartbeat/debug lines; VPN lifecycle is logged from updateFromAndroid below.
+    window.appendAndroidLog = function() { return false; };
+
+    function setLogFilter(filter) {
+      activeLogFilter = filter;
+      document.querySelectorAll('[data-log-filter]').forEach(btn => {
+        const isActive = btn.dataset.logFilter === filter;
+        btn.className = isActive
+          ? 'px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold bg-blue-600 text-white'
+          : 'px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-stone-100 dark:bg-zinc-800 text-stone-500';
+      });
+      renderLogsList();
+    }
+
+    function renderLogsList() {
+      const box = document.getElementById('logs-list');
+      if (!box) return;
+      const filtered = activeLogFilter === 'ALL'
+        ? connectionLogs
+        : connectionLogs.filter(l => l.category === activeLogFilter);
+
+      if (!filtered.length) {
+        box.innerHTML = `<div class="py-10 text-center text-stone-400 text-[11px]">${currentLanguage === 'my' ? 'မှတ်တမ်းမရှိသေးပါ' : 'No diagnostic logs yet.'}</div>`;
+        return;
+      }
+
+      const levelColors = {
+        OK:   'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
+        INFO: 'bg-blue-500/15 text-blue-500 border-blue-500/30',
+        WARN: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
+        ERR:  'bg-rose-500/15 text-rose-500 border-rose-500/30'
+      };
+
+      box.innerHTML = filtered.map(item => {
+        const cls = levelColors[item.level] || levelColors.INFO;
+        return `
+          <div class="p-2.5 rounded-xl bg-stone-50 dark:bg-zinc-900/80 border border-[var(--border-color)] flex items-start gap-2">
+            <span class="text-stone-400 shrink-0">[${item.time}]</span>
+            <span class="px-1.5 py-0.5 rounded border text-[8px] font-black shrink-0 ${cls}">${escapeHtml(item.category)}</span>
+            <span class="text-[var(--text-primary)] break-words flex-1 leading-relaxed">${escapeHtml(item.message)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function clearLogs() {
+      connectionLogs = [];
+      const badge = document.getElementById('sidebar-log-count');
+      if (badge) badge.textContent = '0';
+      addConnectionLog('INFO', 'SYS', 'Connection logs cleared.');
+      renderLogsList();
+    }
+
+    function copyLogs() {
+      const text = connectionLogs
+        .slice()
+        .reverse()
+        .map(l => `[${l.time}] [${l.category}/${l.level}] ${l.message}`)
+        .join('\n');
+      if (!text) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          addConnectionLog('OK', 'SYS', 'Diagnostic logs copied to clipboard.');
+        }).catch(() => {});
+      }
+    }
+
+    // === ABOUT VERSION BRIDGE ===
+    function loadAboutInfo() {
+      let appVer = 'v1.0.0';
+      let coreVer = 'Xray / V2Ray Core';
+      if (typeof Android !== 'undefined') {
+        try {
+          if (typeof Android.getAppVersion === 'function') {
+            const v = Android.getAppVersion();
+            if (v) appVer = String(v).startsWith('v') ? v : `v${v}`;
+          }
+          if (typeof Android.getCoreVersion === 'function') {
+            const c = Android.getCoreVersion();
+            if (c) coreVer = String(c);
+          }
+        } catch (_) {}
+      }
+      const appEl = document.getElementById('about-app-version');
+      const sideEl = document.getElementById('sidebar-version-tag');
+      const coreEl = document.getElementById('about-core-version');
+      const modeEl = document.getElementById('about-conn-mode');
+      if (appEl) appEl.textContent = appVer;
+      if (sideEl) sideEl.textContent = appVer;
+      if (coreEl) coreEl.textContent = coreVer;
+      if (modeEl) modeEl.textContent = connectionMode;
+    }
+
+    // === REAL-TIME SPLASH PIPELINE ===
+    function setStepBadge(id, state, labelMy, labelEn, detail) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const spans = el.querySelectorAll('span');
+      const iconMap = {
+        active: '<i class="fas fa-circle-notch fa-spin mr-1.5 text-cyan-400"></i>',
+        done:   '<i class="fas fa-check-circle mr-1.5 text-emerald-400"></i>',
+        warn:   '<i class="fas fa-exclamation-circle mr-1.5 text-amber-400"></i>',
+        wait:   '<i class="far fa-circle mr-1.5"></i>'
+      };
+      const title = currentLanguage === 'my' ? labelMy : labelEn;
+      spans[0].innerHTML = (iconMap[state] || iconMap.wait) + title;
+      spans[1].textContent = detail;
+      el.className = `flex items-center justify-between ${
+        state === 'done' ? 'text-emerald-300' :
+        state === 'active' ? 'text-white font-bold' :
+        state === 'warn' ? 'text-amber-300' : 'text-slate-500'
+      }`;
+    }
+
+    function updateSplashProgress(percent, textMy, textEn) {
+      targetProgress = Math.max(targetProgress, Math.min(100, percent));
+      const textEl = document.getElementById('splash-status-text');
+      if (textEl) textEl.textContent = currentLanguage === 'my' ? textMy : textEn;
+
+      if (!progressRaf) {
+        const stepBar = () => {
+          visualProgress += (targetProgress - visualProgress) * 0.2;
+          if (Math.abs(targetProgress - visualProgress) < 0.45) visualProgress = targetProgress;
+
+          const bar = document.getElementById('splash-progress-bar');
+          const pctEl = document.getElementById('splash-percent');
+          if (bar) bar.style.width = `${visualProgress.toFixed(1)}%`;
+          if (pctEl) pctEl.textContent = `${Math.round(visualProgress)}%`;
+
+          if (visualProgress < targetProgress) {
+            progressRaf = requestAnimationFrame(stepBar);
+          } else {
+            progressRaf = null;
+          }
+        };
+        progressRaf = requestAnimationFrame(stepBar);
+      }
+    }
+
+    function dismissSplashScreen() {
+      if (splashDismissed) return;
+      splashDismissed = true;
+      updateSplashProgress(100, "စတင်ပျံသန်းနေပါပြီ...", "Launching...");
+
+      const splash = document.getElementById('splash-screen');
+      const mainEl = document.querySelector('main');
+      if (!splash) return;
+
+      const waitBar = setInterval(() => {
+        if (visualProgress >= 99) {
+          clearInterval(waitBar);
+          setTimeout(() => splash.classList.add('launching'), 140);
+          setTimeout(() => {
+            splash.classList.add('fade-out');
+            if (mainEl) mainEl.classList.add('home-revealed');
+          }, 580);
+        }
+      }, 25);
+    }
+
+    async function fetchTextWithProgress(url, signal, onChunk) {
+      const response = await fetch(url, { cache: 'no-store', signal });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (!response.body || !response.body.getReader) {
+        const txt = await response.text();
+        onChunk(1);
+        return txt;
+      }
+      const total = Number(response.headers.get('content-length')) || 0;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let received = 0;
+      let result = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        result += decoder.decode(value, { stream: true });
+        onChunk(total > 0 ? Math.min(1, received / total) : Math.min(0.9, received / 4096));
+      }
+      result += decoder.decode();
+      onChunk(1);
+      return result;
+    }
+
+    async function runRealStartupPipeline() {
+      const t0 = performance.now();
+
+      try {
+        setLanguage(currentLanguage);
+        setTheme(currentTheme);
+        setFontSize(currentFontSize);
+      } catch (e) {}
+
+      setStepBadge('step-core', 'active', 'Core နှင့် Config', 'Core & Configs', 'Init');
+      setStepBadge('step-sync', 'wait', 'ဆာဗာစာရင်း', 'Server Feed', 'Wait');
+      setStepBadge('step-ping', 'wait', 'လိုင်းအခြေအနေ', 'Node Latency', 'Wait');
+      updateSplashProgress(10, "Core & Settings ပြင်ဆင်နေသည်...", "Checking core & settings...");
+
+      try {
+        if (typeof Android !== 'undefined' && Android.syncState) Android.syncState();
+        setupNetworkStatus();
+        selectEditorProtocol('VLESS');
+        loadDnsSettings();
+        loadCoreSettings();
+        loadAboutInfo();
+        updateSelectedAppsCount();
+        renderImportedConfigsList();
+      } catch (e) {}
+
+      const bridgeDetail = typeof Android !== 'undefined' ? 'Bridge OK' : 'Ready';
+      setStepBadge('step-core', 'done', 'Core နှင့် Config', 'Core & Configs', bridgeDetail);
+      addConnectionLog('OK', 'SYS', `Client initialized (${bridgeDetail}, Mode: ${connectionMode}).`);
+      updateSplashProgress(25, "Core အဆင်သင့်ဖြစ်ပါပြီ", "Core initialized");
+
+      setStepBadge('step-sync', 'active', 'ဆာဗာစာရင်း', 'Server Feed', navigator.onLine ? 'Syncing' : 'Offline');
+      const fetchedOk = await loadServersFromURL(false, true);
+
+      if (lastSelectedConfig) {
+        const idx = servers.findIndex(s => s.config === lastSelectedConfig);
+        if (idx !== -1) activeServerIndex = idx;
+      }
+      filterServers();
+      updateSelectedServerHUD();
+
+      let checkedActiveIndex = -1;
+      if (navigator.onLine && servers.length > 0 && !vpnConnected) {
+        checkedActiveIndex = activeServerIndex >= 0 && servers[activeServerIndex] ? activeServerIndex : 0;
+        const activeSrv = servers[checkedActiveIndex];
+        setStepBadge('step-ping', 'active', 'လိုင်းအခြေအနေ', 'Node Latency', 'Testing');
+        updateSplashProgress(74, `${activeSrv.name} ကို Ping စစ်နေသည်...`, `Testing ${activeSrv.name}...`);
+
+        const res = await Promise.race([
+          checkServerHealth(activeSrv),
+          new Promise(r => setTimeout(() => r({ health: 'unknown', ping: 0 }), 1400))
+        ]);
+        if (res.health !== 'unknown') {
+          activeSrv.health = res.health;
+          activeSrv.ping = res.ping;
+          filterServers();
+        }
+        const pingDetail = res.ping > 0 ? `${res.ping} ms` : (res.health === 'offline' ? 'Timeout' : 'Ready');
+        setStepBadge('step-ping', res.ping > 0 ? 'done' : 'warn', 'လိုင်းအခြေအနေ', 'Node Latency', pingDetail);
+        addConnectionLog(res.ping > 0 ? 'OK' : 'WARN', 'NET', `Startup latency check [${activeSrv.name}]: ${pingDetail}`);
+        updateSplashProgress(95, `လိုင်းစစ်ဆေးပြီး (${pingDetail})`, `Node ready (${pingDetail})`);
+      } else {
+        const skipDetail = !navigator.onLine ? 'Offline' : (vpnConnected ? 'VPN Active' : 'No Node');
+        setStepBadge('step-ping', 'warn', 'လိုင်းအခြေအနေ', 'Node Latency', skipDetail);
+        updateSplashProgress(95, "သိမ်းထားသော ဆာဗာများဖြင့် ဝင်မည်", "Using saved nodes");
+      }
+
+      const elapsed = performance.now() - t0;
+      if (elapsed < 600) await new Promise(r => setTimeout(r, 600 - elapsed));
+
+      dismissSplashScreen();
+
+      if (fetchedOk && navigator.onLine && !vpnConnected) {
+        checkAllServerHealth(checkedActiveIndex);
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      // Release camera immediately when the app is backgrounded to prevent heat/battery drain.
+      if (document.hidden) {
+        const modal = document.getElementById('qr-scan-modal');
+        if (modal && !modal.classList.contains('hidden')) stopQrScanner();
+      } else if (typeof Android !== 'undefined' && Android.syncState) {
+        Android.syncState();
+      }
+    });
+
+    window.addEventListener('focus', () => {
+      if (typeof Android !== 'undefined' && Android.syncState) {
+        Android.syncState();
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const safetyTimer = setTimeout(() => dismissSplashScreen(), 3800);
+      runRealStartupPipeline().finally(() => clearTimeout(safetyTimer));
+    });
+
+    function setTheme(theme) {
+      currentTheme = theme;
+      localStorage.setItem('galaxy_theme', theme);
+      document.getElementById('theme-light-btn').className = "py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2 " + (theme === 'light' ? 'border-amber-500 bg-amber-500/10 text-amber-600' : 'border-[var(--border-color)]');
+      document.getElementById('theme-dark-btn').className = "py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2 " + (theme === 'dark' ? 'border-indigo-500 bg-indigo-500/10 text-indigo-400' : 'border-[var(--border-color)]');
+      if (theme === 'dark') document.documentElement.classList.add('dark');
+      else document.documentElement.classList.remove('dark');
+    }
+
+    function setFontSize(size) {
+      currentFontSize = size;
+      localStorage.setItem('galaxy_font', size);
+      const btns = {small: 'font-sm-btn', medium: 'font-md-btn', large: 'font-lg-btn'};
+      Object.keys(btns).forEach(k => {
+        const btn = document.getElementById(btns[k]);
+        if(btn) btn.className = "py-2.5 rounded-xl border font-bold text-xs transition-all " + (size === k ? 'border-blue-500 bg-blue-500/10 text-blue-500' : 'border-[var(--border-color)]');
+      });
+      const sizes = {small: '14px', medium: '16px', large: '18px'};
+      document.documentElement.style.fontSize = sizes[size];
+    }
+
+    function setLanguage(lang) {
+      currentLanguage = lang;
+      localStorage.setItem('galaxy_lang', lang);
+      document.getElementById('lang-my').className = "px-2.5 py-1 text-xs font-bold rounded-md transition-all " + (lang === 'my' ? 'bg-white dark:bg-zinc-900 shadow-sm text-stone-900 dark:text-white' : 'text-stone-500');
+      document.getElementById('lang-en').className = "px-2.5 py-1 text-xs font-bold rounded-md transition-all " + (lang === 'en' ? 'bg-white dark:bg-zinc-900 shadow-sm text-stone-900 dark:text-white' : 'text-stone-500');
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (i18n[lang][key]) el.textContent = i18n[lang][key];
+      });
+      applyStaticLanguage();
+      if (currentPage === 'logs') renderLogsList();
+    }
+
+    function switchPage(pageId) {
+      const targetPage = document.getElementById(`page-${pageId}`);
+      if (!targetPage) return;
+
+      const sidebar = document.getElementById('sidebar');
+      if (sidebar && sidebar.style.left === '0px') toggleSidebar();
+
+      if (currentPage === pageId) return;
+      // The QR dialog is outside .page-view, so explicitly release camera and hide it on navigation.
+      const qrModal = document.getElementById('qr-scan-modal');
+      if (qrModal && !qrModal.classList.contains('hidden')) stopQrScanner();
+      currentPage = pageId;
+
+      document.querySelectorAll('.page-view').forEach(p => {
+        p.classList.add('hidden');
+        p.classList.remove('page-animating');
+      });
+
+      targetPage.classList.remove('hidden');
+      void targetPage.offsetWidth; // Reflow so smooth enter animation triggers cleanly every switch
+      targetPage.classList.add('page-animating');
+
+      document.querySelectorAll('.footer-nav-item').forEach(btn => {
+        btn.classList.remove('text-blue-500', 'text-stone-400');
+        btn.classList.add('text-stone-400');
+      });
+      const activeFootBtn = document.getElementById(`foot-nav-${pageId}`);
+      if (activeFootBtn) {
+        activeFootBtn.classList.remove('text-stone-400');
+        activeFootBtn.classList.add('text-blue-500');
+      }
+
+      document.querySelectorAll('.nav-item').forEach(item => item.classList.remove('active-nav', 'text-[var(--text-primary)]'));
+      const activeSideBtn = document.getElementById(`side-nav-${pageId}`);
+      if (activeSideBtn) activeSideBtn.classList.add('active-nav', 'text-[var(--text-primary)]');
+
+      if (pageId === 'logs') renderLogsList();
+      if (pageId === 'about') loadAboutInfo();
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function toggleSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      const overlay = document.getElementById('sidebar-overlay');
+      if (sidebar.style.left === '0px') { sidebar.style.left = '-280px'; overlay.classList.add('hidden'); }
+      else { sidebar.style.left = '0px'; overlay.classList.remove('hidden'); }
+    }
+
+    function toggleServerList() {
+      const container = document.getElementById('server-list-container');
+      const icon = document.getElementById('server-list-toggle-icon');
+      if (container.classList.contains('hidden')) {
+        container.classList.remove('hidden');
+        icon.classList.add('rotate-180');
+      } else {
+        container.classList.add('hidden');
+        icon.classList.remove('rotate-180');
+      }
+    }
+
+    // OFFLINE / NETWORK LOGIC
+    function setupNetworkStatus() {
+      const update = () => {
+        const offline = !navigator.onLine;
+        const banner = document.getElementById('offline-banner');
+        if (banner) banner.classList.toggle('hidden', !offline);
+        if (offline) {
+          const msg = currentLanguage === 'my'
+            ? 'Offline Mode — သိမ်းဆည်းထားသော ဆာဗာများကို သုံးနေသည်'
+            : 'Offline mode — using saved servers';
+          setServerUpdateState(msg, 'error');
+        }
+      };
+      window.addEventListener('online', () => {
+        update();
+        const msg = currentLanguage === 'my' ? 'အင်တာနက် ပြန်လည် ရရှိပါပြီ' : 'Internet restored';
+        setServerUpdateState(msg, 'success');
+        addConnectionLog('OK', 'NET', 'Network connectivity restored (Online).');
+      });
+      window.addEventListener('offline', () => {
+        update();
+        addConnectionLog('WARN', 'NET', 'Network connection lost (Offline Mode).');
+      });
+      update();
+    }
+
+    async function checkInternetConnection(showMessage = false) {
+      try {
+        const c = new AbortController();
+        const timer = setTimeout(() => c.abort(), 3500);
+        await fetch('https://clients3.google.com/generate_204?t=' + Date.now(), { mode: 'no-cors', cache: 'no-store', signal: c.signal });
+        clearTimeout(timer);
+        if (showMessage) {
+          const msg = currentLanguage === 'my' ? 'အင်တာနက် ချိတ်ဆက်မှု အဆင်ပြေပါသည်' : 'Internet is available';
+          setServerUpdateState(msg, 'success');
+        }
+        const b = document.getElementById('offline-banner'); if (b) b.classList.add('hidden');
+        return true;
+      } catch (_) {
+        const b = document.getElementById('offline-banner'); if (b) b.classList.remove('hidden');
+        if (showMessage) {
+          const msg = currentLanguage === 'my' ? 'အင်တာနက် မရပါ · သိမ်းထားသော ဆာဗာများကို ဆက်သုံးနေသည်' : 'Internet unavailable · using saved configs';
+          setServerUpdateState(msg, 'error');
+        }
+        return false;
+      }
+    }
+
+    // PROTOCOL / TRANSPORT CONFIG EDITOR
+    const editorTransports = ['tcp','ws','grpc','xhttp','httpupgrade','h2','kcp'];
+    let editorProtocol = 'VLESS';
+    let editorTransport = 'ws';
+
+    function selectEditorProtocol(protocol, values = {}) {
+      editorProtocol = protocol;
+      const input = document.getElementById('editor-protocol'); if (input) input.value = protocol;
+      document.querySelectorAll('[data-editor-protocol]').forEach(btn => {
+        const active = btn.dataset.editorProtocol === protocol;
+        btn.className = `editor-tab py-2.5 rounded-xl text-[10px] font-extrabold transition-all active:scale-[.98] ${active ? 'bg-blue-600 text-white shadow-sm' : 'bg-stone-100 dark:bg-zinc-800 text-stone-500'}`;
+      });
+      const wrap = document.getElementById('editor-transport-wrap');
+      if (wrap) wrap.classList.toggle('hidden', protocol === 'SS');
+      renderTransportTabs(values.transport || editorTransport);
+      renderProtocolEditor(values);
+    }
+
+    function renderTransportTabs(selected = 'ws') {
+      editorTransport = selected || 'ws';
+      const input = document.getElementById('editor-transport'); if (input) input.value = editorTransport;
+      const box = document.getElementById('editor-transport-tabs'); if (!box) return;
+      box.innerHTML = editorTransports.map(t => `<button type="button" onclick="selectEditorTransport('${t}')" class="py-2.5 rounded-xl text-[9px] font-extrabold transition-all active:scale-[.98] ${t === editorTransport ? 'bg-emerald-600 text-white shadow-sm' : 'bg-stone-100 dark:bg-zinc-800 text-stone-500'}">${t.toUpperCase()}</button>`).join('');
+    }
+
+    function selectEditorTransport(transport) {
+      editorTransport = transport;
+      renderTransportTabs(transport);
+      renderProtocolEditor();
+    }
+
+    function editorField(key, label, value = '', full = false, type = 'text') {
+      return `<label class="block min-w-0 text-[10px] font-semibold text-stone-500 ${full ? 'col-span-2' : ''}">${label}<input type="${type}" data-editor-key="${key}" value="${escapeHtml(value)}" class="w-full mt-1.5 p-2.5 rounded-xl text-[11px] text-[var(--text-primary)] bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none focus:ring-2 focus:ring-blue-500/20" /></label>`;
+    }
+    function editorSelect(key, label, options, value = '', full = false) {
+      return `<label class="block min-w-0 text-[10px] font-semibold text-stone-500 ${full ? 'col-span-2' : ''}">${label}<select data-editor-key="${key}" class="w-full mt-1.5 p-2.5 rounded-xl text-[11px] text-[var(--text-primary)] bg-stone-50 dark:bg-zinc-900 border border-[var(--border-color)] focus:outline-none focus:ring-2 focus:ring-blue-500/20">${options.map(o => `<option value="${o[0]}" ${o[0] === value ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></label>`;
+    }
+    function renderProtocolEditor(values = {}) {
+      const p = editorProtocol;
+      const t = values.transport || editorTransport;
+      const box = document.getElementById('protocol-editor-fields'); if (!box) return;
+      let html = editorField('remarks', 'Remarks / Name', values.remarks || `Galaxy-${p}`, true);
+      if (p === 'SS') {
+        html += editorField('address', 'Address', values.address || '');
+        html += editorField('port', 'Port', values.port || '443', false, 'number');
+        html += editorField('method', 'Encryption method', values.method || 'aes-128-gcm');
+        html += editorField('password', 'Password', values.password || '', false, 'password');
+      } else {
+        html += editorField('address', 'Address', values.address || '', true);
+        html += editorField('port', 'Port', values.port || '443', false, 'number');
+        html += editorField(p === 'TROJAN' ? 'password' : 'uuid', p === 'TROJAN' ? 'Password' : 'ID / UUID', values[p === 'TROJAN' ? 'password' : 'uuid'] || '', false, p === 'TROJAN' ? 'password' : 'text');
+        if (p === 'VLESS') html += editorSelect('flow', 'Flow', [['','none'],['xtls-rprx-vision','xtls-rprx-vision']], values.flow || '');
+        html += editorSelect('security', 'Security', [['none','none'],['tls','TLS'],['reality','Reality']], values.security || (t === 'ws' ? 'tls' : 'none'));
+        html += editorField('sni', 'SNI / Server Name', values.sni || '', true);
+        html += editorSelect('fingerprint', 'Fingerprint', [['chrome','Chrome'],['firefox','Firefox'],['safari','Safari'],['edge','Edge'],['','None']], values.fingerprint || 'chrome');
+        if (t === 'ws') { html += editorField('host', 'WS Host', values.host || '', true); html += editorField('path', 'WS Path', values.path || '/', true); }
+        if (t === 'grpc') html += editorField('serviceName', 'gRPC Service Name', values.serviceName || '', true);
+        if (t === 'xhttp') { html += editorField('host', 'XHTTP Host', values.host || '', true); html += editorField('path', 'XHTTP Path', values.path || '/', true); html += editorSelect('mode', 'XHTTP Mode', [['auto','auto'],['packet-up','packet-up'],['stream-up','stream-up']], values.mode || 'auto'); }
+        if (t === 'httpupgrade') { html += editorField('host', 'HTTPUpgrade Host', values.host || '', true); html += editorField('path', 'HTTPUpgrade Path', values.path || '/', true); }
+        if (t === 'h2') { html += editorField('host', 'HTTP/2 Host', values.host || '', true); html += editorField('path', 'HTTP/2 Path', values.path || '/', true); }
+        if (t === 'tcp' || t === 'kcp') html += editorSelect('headerType', 'Header Type', [['none','none'],['http','http']], values.headerType || 'none', true);
+      }
+      box.innerHTML = html;
+      renderTransportTabs(t);
+    }
+    function escapeHtml(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function editorValues() { const v = {}; document.querySelectorAll('[data-editor-key]').forEach(i => v[i.dataset.editorKey] = i.value.trim()); return v; }
+    function addTransportParams(q, v, t) {
+      q.set('type', t);
+      if (v.security && v.security !== 'none') q.set('security', v.security);
+      if (v.sni) q.set('sni', v.sni);
+      if (v.fingerprint) q.set('fp', v.fingerprint);
+      if (t === 'ws' || t === 'xhttp' || t === 'httpupgrade' || t === 'h2') { if (v.host) q.set('host', v.host); if (v.path) q.set('path', v.path); }
+      if (t === 'grpc' && v.serviceName) q.set('serviceName', v.serviceName);
+      if (t === 'xhttp' && v.mode) q.set('mode', v.mode);
+      if ((t === 'tcp' || t === 'kcp') && v.headerType && v.headerType !== 'none') q.set('headerType', v.headerType);
+    }
+    function buildConfigFromEditor() {
+      const p = editorProtocol, t = editorTransport, v = editorValues();
+      if (!v.address || !v.port) return alert('Address နဲ့ Port ဖြည့်ပါ။');
+      let out = '';
+      if (p === 'VLESS') { if (!v.uuid) return alert('UUID ဖြည့်ပါ။'); const q = new URLSearchParams({encryption:'none'}); addTransportParams(q, v, t); if (v.flow) q.set('flow', v.flow); out = `vless://${encodeURIComponent(v.uuid)}@${v.address}:${v.port}?${q}#${encodeURIComponent(v.remarks || 'Galaxy-VLESS')}`; }
+      if (p === 'TROJAN') { if (!v.password) return alert('Password ဖြည့်ပါ။'); const q = new URLSearchParams(); addTransportParams(q, v, t); out = `trojan://${encodeURIComponent(v.password)}@${v.address}:${v.port}?${q}#${encodeURIComponent(v.remarks || 'Galaxy-Trojan')}`; }
+      if (p === 'VMESS') { if (!v.uuid) return alert('UUID ဖြည့်ပါ။'); const obj={v:'2',ps:v.remarks||'Galaxy-VMess',add:v.address,port:String(v.port),id:v.uuid,aid:'0',scy:'auto',net:t,path:v.path||'/',host:v.host||'',tls:v.security==='tls'?'tls':'',sni:v.sni||'',fp:v.fingerprint||''}; if(t==='grpc') obj.path=v.serviceName||''; out='vmess://'+btoa(JSON.stringify(obj)); }
+      if (p === 'SS') { if (!v.method || !v.password) return alert('Method နဲ့ Password ဖြည့်ပါ။'); out=`ss://${btoa(`${v.method}:${v.password}`)}@${v.address}:${v.port}#${encodeURIComponent(v.remarks || 'Galaxy-SS')}`; }
+      document.getElementById('import-config-input').value = out;
+    }
+    function loadConfigIntoEditor() {
+      const raw = document.getElementById('import-config-input').value.trim();
+      try {
+        const proto = raw.slice(0, raw.indexOf('://')).toUpperCase();
+        const p = proto === 'VMESS' ? 'VMESS' : proto === 'TROJAN' ? 'TROJAN' : proto === 'SS' ? 'SS' : 'VLESS';
+        let v = {}, t = 'ws';
+        if (p === 'VMESS') { const b64=raw.slice(raw.indexOf('://')+3).replace(/-/g,'+').replace(/_/g,'/'); const o=JSON.parse(decodeURIComponent(escape(atob(b64+'='.repeat((4-b64.length%4)%4))))); v={remarks:o.ps,address:o.add,port:o.port,uuid:o.id,security:o.tls?'tls':'none',sni:o.sni,host:o.host,path:o.path}; t=o.net||'ws'; }
+        else { const u=new URL(raw); v={remarks:decodeURIComponent(u.hash.slice(1)||''),address:u.hostname,port:u.port}; t=u.searchParams.get('type')||'ws'; if(p==='VLESS'){v.uuid=decodeURIComponent(u.username);v.flow=u.searchParams.get('flow')||'';} if(p==='TROJAN')v.password=decodeURIComponent(u.username); if(p==='SS'){const d=atob(u.username),i=d.indexOf(':');v.method=d.slice(0,i);v.password=d.slice(i+1);} ['security','sni','fp','host','path','serviceName','mode','headerType'].forEach(k=>v[k]=u.searchParams.get(k)||''); }
+        selectEditorProtocol(p, {...v, transport:t}); selectEditorTransport(t); renderProtocolEditor({...v, transport:t});
+      } catch (_) { alert('Valid VLESS / VMess / Trojan / SS URI ထည့်ပါ။'); }
+    }
+
+    // SERVER LOGIC
+    function setServerUpdateState(message, tone = 'normal') {
+      const status = document.getElementById('server-update-status');
+      if (!status) return;
+      status.textContent = message;
+      status.className = `text-[9px] truncate ${tone === 'error' ? 'text-rose-400' : tone === 'success' ? 'text-emerald-500' : 'text-stone-400'}`;
+    }
+
+    function manualUpdateServers(event) {
+      if (event) event.stopPropagation();
+      loadServersFromURL(true, false);
+    }
+
+    async function loadServersFromURL(isManualUpdate = false, isStartup = false) {
+      const url = "https://raw.githubusercontent.com/Galaxy-Tunnel/Galaxy-Server/refs/heads/main/Servers.txt";
+      const updateButton = document.getElementById('server-update-btn');
+      const updateLabel = updateButton ? updateButton.querySelector('span') : null;
+      let didFetchServers = false;
+
+      if (isManualUpdate && updateButton) {
+        updateButton.disabled = true;
+        updateButton.classList.add('opacity-60', 'cursor-wait');
+        if (updateLabel) updateLabel.textContent = 'Updating...';
+        setServerUpdateState(uiText('Fetching latest servers from GitHub...'));
+        addConnectionLog('INFO', 'NET', 'Manual server feed update started...');
+      }
+
+      if (isStartup && !navigator.onLine) {
+        const cached = JSON.parse(localStorage.getItem('galaxy_cached_servers') || '[]');
+        servers = [...DEFAULT_SERVERS, ...cached, ...importedConfigs];
+        setStepBadge('step-sync', 'warn', 'ဆာဗာစာရင်း', 'Server Feed', `${servers.length} Cached`);
+        addConnectionLog('WARN', 'NET', `Offline mode: loaded ${servers.length} cached/imported server(s).`);
+        updateSplashProgress(65, "Offline Mode · သိမ်းထားသော ဆာဗာများသုံးမည်", "Offline · Loaded cached servers");
+        return false;
+      }
+
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), isStartup ? 2400 : 5000);
+        const dataText = await fetchTextWithProgress(`${url}?t=${Date.now()}`, controller.signal, (ratio) => {
+          if (isStartup) {
+            const pct = Math.round(25 + ratio * 40);
+            updateSplashProgress(pct, "ဆာဗာစာရင်း ဒေါင်းလုဒ်ဆွဲနေသည်...", "Downloading server feed...");
+          }
+        });
+        clearTimeout(timeoutId);
+
+        const lines = dataText.split('\n').filter(l => l.trim() !== '' && l.includes('://'));
+        const remoteServers = lines.map((line, idx) => {
+          const config = line.trim();
+          const nameMatch = config.match(/#(.*)$/);
+          let name = `Server ${idx + 1}`;
+          if (nameMatch && nameMatch[1]) {
+            try { name = decodeURIComponent(nameMatch[1]); } catch (_) { name = nameMatch[1]; }
+          }
+          return { id: 'remote-' + idx, name, description: "Galaxy Node", location: "Global", protocol: getProtocol(config), config, ping: 0 };
+        });
+
+        const currentConfig = servers[activeServerIndex] ? servers[activeServerIndex].config : lastSelectedConfig;
+
+        servers = [...DEFAULT_SERVERS, ...remoteServers, ...importedConfigs];
+        localStorage.setItem('galaxy_cached_servers', JSON.stringify(remoteServers));
+        didFetchServers = true;
+        localStorage.setItem('galaxy_servers_updated_at', new Date().toISOString());
+
+        if (currentConfig) {
+          const newIdx = servers.findIndex(s => s.config === currentConfig);
+          if (newIdx !== -1) activeServerIndex = newIdx;
+        }
+
+        if (isStartup) {
+          setStepBadge('step-sync', 'done', 'ဆာဗာစာရင်း', 'Server Feed', `${remoteServers.length} Nodes`);
+          updateSplashProgress(65, `${remoteServers.length} ဆာဗာ ရရှိပြီးပါပြီ`, `Loaded ${remoteServers.length} nodes`);
+        }
+
+        addConnectionLog('OK', 'NET', `Server feed synced (${remoteServers.length} remote, ${importedConfigs.length} custom).`);
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setServerUpdateState(currentLanguage === 'my' ? `${remoteServers.length} ဆာဗာ ရရှိ · ${time} တွင် အပ်ဒိတ်လုပ်ပြီး` : `${remoteServers.length} servers available · Updated ${time}`, 'success');
+      } catch (err) {
+        const cached = JSON.parse(localStorage.getItem('galaxy_cached_servers') || '[]');
+        servers = [...DEFAULT_SERVERS, ...cached, ...importedConfigs];
+        if (isStartup) {
+          setStepBadge('step-sync', 'warn', 'ဆာဗာစာရင်း', 'Server Feed', `${servers.length} Cached`);
+          updateSplashProgress(65, "Cache ဆာဗာစာရင်းကို အသုံးပြုနေသည်", "Using cached server list");
+        }
+        addConnectionLog('WARN', 'NET', `Server feed fetch failed; using ${servers.length} cached server(s).`);
+        setServerUpdateState(currentLanguage === 'my' ? 'လက်ရှိဆာဗာစာရင်းကို ဆက်သုံးနေသည်' : 'Keeping current server list', 'normal');
+      } finally {
+        if (!isStartup) {
+          filterServers();
+          updateSelectedServerHUD();
+        }
+        if (isManualUpdate && updateButton) {
+          updateButton.disabled = false;
+          updateButton.classList.remove('opacity-60', 'cursor-wait');
+          if (updateLabel) updateLabel.textContent = uiText('Update');
+        }
+        if (!isStartup && didFetchServers && navigator.onLine && !vpnConnected) {
+          checkAllServerHealth();
+        }
+      }
+      return didFetchServers;
+    }
+
+    function filterServers() {
+      const searchEl = document.getElementById('server-search');
+      const q = searchEl ? searchEl.value.trim().toLowerCase() : '';
+      if (!q) {
+        renderServersList();
+        return;
+      }
+      const filtered = servers.filter(s =>
+        (s.name || '').toLowerCase().includes(q) ||
+        (s.protocol || '').toLowerCase().includes(q) ||
+        (s.location || '').toLowerCase().includes(q)
+      );
+      renderServersList(filtered);
+    }
+
+    function getProtocol(config) {
+      if(config.startsWith('vless://')) return 'VLESS';
+      if(config.startsWith('trojan://')) return 'Trojan';
+      if(config.startsWith('vmess://')) return 'VMESS';
+      if(config.startsWith('ss://')) return 'SS';
+      return 'V2RAY';
+    }
+
+    const NEON_PALETTES = [
+      { c1: '#22d3ee', c2: '#60a5fa', c3: '#38bdf8', shadow: 'rgba(34, 211, 238, 0.18)', text: 'text-cyan-400', badgeBg: 'bg-cyan-500/10 border-cyan-500/30' },
+      { c1: '#34d399', c2: '#2dd4bf', c3: '#10b981', shadow: 'rgba(52, 211, 153, 0.18)', text: 'text-emerald-400', badgeBg: 'bg-emerald-500/10 border-emerald-500/30' },
+      { c1: '#c084fc', c2: '#a78bfa', c3: '#8b5cf6', shadow: 'rgba(192, 132, 252, 0.18)', text: 'text-purple-400', badgeBg: 'bg-purple-500/10 border-purple-500/30' },
+      { c1: '#fbbf24', c2: '#fb923c', c3: '#f59e0b', shadow: 'rgba(251, 191, 36, 0.16)', text: 'text-amber-400', badgeBg: 'bg-amber-500/10 border-amber-500/30' },
+      { c1: '#818cf8', c2: '#60a5fa', c3: '#6366f1', shadow: 'rgba(129, 140, 248, 0.18)', text: 'text-indigo-400', badgeBg: 'bg-indigo-500/10 border-indigo-500/30' },
+      { c1: '#fb7185', c2: '#fda4af', c3: '#f43f5e', shadow: 'rgba(251, 113, 133, 0.16)', text: 'text-rose-400', badgeBg: 'bg-rose-500/10 border-rose-500/30' },
+      { c1: '#2dd4bf', c2: '#67e8f9', c3: '#14b8a6', shadow: 'rgba(45, 212, 191, 0.18)', text: 'text-teal-400', badgeBg: 'bg-teal-500/10 border-teal-500/30' },
+      { c1: '#a3e635', c2: '#bef264', c3: '#84cc16', shadow: 'rgba(163, 230, 53, 0.14)', text: 'text-lime-400', badgeBg: 'bg-lime-500/10 border-lime-500/30' },
+      { c1: '#f0abfc', c2: '#e879f9', c3: '#d946ef', shadow: 'rgba(240, 171, 252, 0.15)', text: 'text-fuchsia-400', badgeBg: 'bg-fuchsia-500/10 border-fuchsia-500/30' },
+      { c1: '#fdba74', c2: '#fca5a5', c3: '#fb923c', shadow: 'rgba(253, 186, 116, 0.14)', text: 'text-orange-400', badgeBg: 'bg-orange-500/10 border-orange-500/30' },
+      { c1: '#93c5fd', c2: '#a5b4fc', c3: '#818cf8', shadow: 'rgba(147, 197, 253, 0.16)', text: 'text-blue-400', badgeBg: 'bg-blue-500/10 border-blue-500/30' },
+      { c1: '#86efac', c2: '#99f6e4', c3: '#4ade80', shadow: 'rgba(134, 239, 172, 0.14)', text: 'text-green-400', badgeBg: 'bg-green-500/10 border-green-500/30' }
+    ];
+
+    function stablePaletteIndex(server, fallbackIndex) {
+      const seed = String(server.id || server.config || fallbackIndex);
+      let hash = 0;
+      for (let i = 0; i < seed.length; i++) hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0;
+      return Math.abs(hash) % NEON_PALETTES.length;
+    }
+
+    function healthPresentation(server) {
+      const status = server.health || 'unknown';
+      const styles = {
+        checking: { icon: 'fa-spinner fa-spin', label: uiText('CHECKING'), cls: 'text-amber-400 bg-amber-500/10 border-amber-500/20' },
+        online: { icon: 'fa-circle-check', label: uiText('ONLINE'), cls: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
+        slow: { icon: 'fa-circle-exclamation', label: uiText('SLOW'), cls: 'text-amber-400 bg-amber-500/10 border-amber-500/20' },
+        offline: { icon: 'fa-circle-xmark', label: uiText('OFFLINE'), cls: 'text-rose-400 bg-rose-500/10 border-rose-500/20' },
+        unknown: { icon: 'fa-circle-question', label: uiText('NOT CHECKED'), cls: 'text-stone-400 bg-stone-500/10 border-stone-500/20' }
+      };
+      const item = styles[status] || styles.unknown;
+      return `<span class="health-status text-[8px] font-black px-1.5 py-0.5 rounded border ${item.cls} inline-flex items-center gap-1" title="Server health status"><i class="fas ${item.icon}"></i>${item.label}</span>`;
+    }
+
+    function renderServersList(filtered = null) {
+      const listContainer = document.getElementById('servers-list');
+      if (!listContainer) return;
+      const data = filtered || servers;
+      const usedPaletteIndexes = new Set();
+      listContainer.innerHTML = data.map((srv, idx) => {
+        const realIndex = servers.indexOf(srv);
+        const index = realIndex !== -1 ? realIndex : idx;
+        const isCurrentActive = index === activeServerIndex;
+        let paletteIndex = stablePaletteIndex(srv, index);
+        while (usedPaletteIndexes.has(paletteIndex) && usedPaletteIndexes.size < NEON_PALETTES.length) {
+          paletteIndex = (paletteIndex + 1) % NEON_PALETTES.length;
+        }
+        usedPaletteIndexes.add(paletteIndex);
+        const palette = NEON_PALETTES[paletteIndex];
+        return `
+          <div onclick="selectServer(${index})"
+               class="server-card-glow ${isCurrentActive ? 'active-card' : ''} cursor-pointer my-2"
+               style="--glow-c1: ${palette.c1}; --glow-c2: ${palette.c2}; --glow-c3: ${palette.c3}; --glow-shadow: ${palette.shadow};">
+            <div class="server-card-inner">
+              <div class="flex-1 min-w-0 pr-2">
+                <div class="flex items-center gap-2 mb-0.5">
+                  <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded border ${palette.badgeBg} ${palette.text} uppercase">${escapeHtml(srv.protocol)}</span>
+                  ${srv.ping > 0 ? `<span id="ping-${index}" class="text-[9px] font-mono font-bold text-emerald-400">${srv.ping}ms</span>` : ''}
+                  ${healthPresentation(srv)}
+                  ${isCurrentActive ? `<span class="text-[8px] font-black uppercase text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded-full flex items-center gap-1 ml-auto"><i class="fas fa-check-circle"></i> ${uiText('ACTIVE')}</span>` : ''}
+                </div>
+                <h4 class="font-extrabold text-xs text-[var(--text-primary)] truncate">${escapeHtml(srv.name)}</h4>
+              </div>
+              <button onclick="pingServer(${index}, event)" class="p-2 rounded-lg text-stone-400 hover:text-blue-400 transition-colors">
+                <i class="fas fa-bolt text-xs"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function extractHealthHost(config) {
+      try {
+        if (config.toLowerCase().startsWith('vmess://')) {
+          const decoded = atob(config.slice(8).replace(/\s/g, ''));
+          const data = JSON.parse(decoded);
+          return data.add || data.host || data.sni || '';
+        }
+        const url = new URL(config);
+        return url.hostname || '';
+      } catch (err) {
+        const match = config.match(/(?:@|host=|sni=)([^:&?#/]+)/i);
+        return match ? match[1] : '';
+      }
+    }
+
+    async function checkServerHealth(server) {
+      const started = performance.now();
+      if (typeof Android !== 'undefined' && Android.testPing) {
+        try {
+          const result = Number(Android.testPing(server.config));
+          return result > 0 ? { health: result > 400 ? 'slow' : 'online', ping: result } : { health: 'offline', ping: 0 };
+        } catch (err) {
+          return { health: 'offline', ping: 0 };
+        }
+      }
+
+      const host = extractHealthHost(server.config);
+      if (!host) return { health: 'offline', ping: 0 };
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4500);
+      try {
+        await fetch(`https://${host}`, { method: 'HEAD', mode: 'no-cors', cache: 'no-store', signal: controller.signal });
+        const ping = Math.round(performance.now() - started);
+        return { health: ping > 900 ? 'slow' : 'online', ping };
+      } catch (err) {
+        const ping = Math.round(performance.now() - started);
+        return { health: ping < 900 ? 'online' : 'offline', ping: ping < 900 ? ping : 0 };
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function checkAllServerHealth(skipIndex = -1) {
+      if (!servers.length) return;
+      const targets = [];
+      servers.forEach((server, i) => {
+        if (i === skipIndex && server.health && server.health !== 'unknown' && server.health !== 'checking') {
+          return;
+        }
+        server.health = 'checking';
+        server.ping = 0;
+        targets.push(server);
+      });
+      filterServers();
+      if (!targets.length) return;
+
+      setServerUpdateState(currentLanguage === 'my' ? `${servers.length} ဆာဗာ၏ အခြေအနေကို စစ်ဆေးနေသည်...` : `Checking health of ${servers.length} servers...`);
+      const batchSize = 4;
+      for (let start = 0; start < targets.length; start += batchSize) {
+        const batch = targets.slice(start, start + batchSize);
+        await Promise.all(batch.map(async server => {
+          const result = await checkServerHealth(server);
+          const index = servers.indexOf(server);
+          if (index !== -1) {
+            server.health = result.health;
+            server.ping = result.ping;
+          }
+        }));
+        filterServers();
+      }
+      const online = servers.filter(server => server.health === 'online' || server.health === 'slow').length;
+      setServerUpdateState(currentLanguage === 'my' ? `${online}/${servers.length} ဆာဗာ အဆင်ပြေသည်` : `${online}/${servers.length} servers healthy`, online ? 'success' : 'error');
+      addConnectionLog(online ? 'OK' : 'WARN', 'NET', `Server health sweep complete: ${online}/${servers.length} reachable.`);
+    }
+
+    function selectServer(index) {
+      activeServerIndex = index;
+      if (servers[index]) {
+        localStorage.setItem('galaxy_selected_config', servers[index].config);
+        addConnectionLog('INFO', 'VPN', `Selected node: ${servers[index].name} (${servers[index].protocol})`);
+      }
+      filterServers();
+      updateSelectedServerHUD();
+    }
+
+    function updateSelectedServerHUD() {
+      if(servers.length === 0) return;
+      const srv = servers[activeServerIndex] || servers[0];
+      document.getElementById('hud-server-name').innerText = srv.name;
+      document.getElementById('hud-server-desc').innerText = `${srv.location} · ${srv.protocol}`;
+    }
+
+    async function pingServer(index, event) {
+      if(event) event.stopPropagation();
+      const srv = servers[index];
+      if (!srv) return;
+      srv.health = 'checking';
+      srv.ping = 0;
+      filterServers();
+      const result = await checkServerHealth(srv);
+      srv.health = result.health;
+      srv.ping = result.ping;
+      filterServers();
+      addConnectionLog(result.ping > 0 ? 'OK' : 'WARN', 'NET', `Ping [${srv.name}]: ${result.ping > 0 ? result.ping + ' ms' : 'Offline'}`);
+    }
+
+    // IMPORT LOGIC
+    let qrStream = null;
+    let qrScanTimer = null;
+    let qrDetecting = false;
+    let qrRequestId = 0;
+    let qrNativePermissionRequestPending = false;
+    let qrDetector = null;
+    let qrCanvas = null;
+
+    function setImportStatus(myText, enText, kind = 'info') {
+      const box = document.getElementById('import-status');
+      if (!box) return;
+      box.textContent = currentLanguage === 'my' ? myText : enText;
+      box.className = `rounded-xl border px-3 py-2 text-[10px] font-semibold ${kind === 'error' ? 'border-red-500/30 bg-red-500/5 text-red-500' : 'border-blue-500/30 bg-blue-500/5 text-blue-500'}`;
+    }
+
+    function tryDecodeBase64Sub(text) {
+      const cleaned = String(text || '').trim().replace(/\s+/g, '');
+      if (!cleaned || cleaned.includes('://') || cleaned.length < 16) return '';
+      if (!/^[A-Za-z0-9+/=_-]+$/.test(cleaned)) return '';
+      try {
+        const b64 = cleaned.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = b64 + '='.repeat((4 - b64.length % 4) % 4);
+        return decodeURIComponent(escape(atob(padded)));
+      } catch (_) {
+        try {
+          const b64 = cleaned.replace(/-/g, '+').replace(/_/g, '/');
+          return atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
+        } catch (__) {
+          return '';
+        }
+      }
+    }
+
+    function extractConfigUris(text) {
+      const source = String(text || '');
+      const pattern = /(?:vless|vmess|trojan|ss):\/\/[^\s"'<>]+/gi;
+      let matches = source.match(pattern) || [];
+      if (!matches.length) {
+        const decoded = tryDecodeBase64Sub(source);
+        if (decoded) matches = decoded.match(pattern) || [];
+      }
+      return [...new Set(matches.map(uri => uri.replace(/[),;]+$/g, '').trim()).filter(Boolean))];
+    }
+
+    function placeImportedContent(content, sourceName) {
+      const input = document.getElementById('import-config-input');
+      const uris = extractConfigUris(content);
+      if (!uris.length) {
+        setImportStatus('Config link မတွေ့ပါ။ VLESS, VMess, Trojan သို့မဟုတ် SS link ပါဝင်ကြောင်း စစ်ပါ။', 'No supported config links found. Use VLESS, VMess, Trojan, or SS links.', 'error');
+        return false;
+      }
+      input.value = uris.join('\n');
+      setImportStatus(`${sourceName} မှ link ${uris.length} ခု ရရှိပါပြီ။ စစ်ဆေးပြီး Save Config(s) ကိုနှိပ်ပါ။`, `${uris.length} link(s) loaded from ${sourceName}. Review them, then select Save Config(s).`);
+      return true;
+    }
+
+    async function importFromClipboard() {
+      try {
+        let content = '';
+        if (typeof Android !== 'undefined' && typeof Android.getClipboardContent === 'function') {
+          content = Android.getClipboardContent() || '';
+        } else if (navigator.clipboard && navigator.clipboard.readText) {
+          content = await navigator.clipboard.readText();
+        }
+        if (!content) {
+          setImportStatus('Clipboard ထဲတွင် Config link မတွေ့ပါ။ Link ကို အောက်ပါနေရာတွင် ကိုယ်တိုင်ကူးထည့်နိုင်သည်။', 'No clipboard text found. You can paste a link into the box below.', 'error');
+          document.getElementById('import-config-input').focus();
+          return;
+        }
+        placeImportedContent(content, 'Clipboard');
+      } catch (_) {
+        setImportStatus('Clipboard ဖတ်မရပါ။ အောက်ပါနေရာတွင် link ကို ကိုယ်တိုင် paste လုပ်ပါ။', 'Clipboard access was blocked. Paste the link into the box below.', 'error');
+        document.getElementById('import-config-input').focus();
+      }
+    }
+
+    function openLocalConfigPicker() {
+      if (typeof Android !== 'undefined' && typeof Android.importLocalFile === 'function') {
+        try { Android.importLocalFile(); return; } catch (_) {}
+      }
+      const picker = document.getElementById('local-config-file');
+      if (picker) {
+        picker.value = '';
+        picker.click();
+      }
+    }
+
+    window.onLocalFileImported = function(content, fileName = 'file') {
+      placeImportedContent(content, fileName);
+    };
+
+    function importLocalConfigFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => placeImportedContent(String(reader.result || ''), file.name || 'file');
+      reader.onerror = () => setImportStatus('ဖိုင်ကို ဖတ်မရပါ။', 'Could not read the selected file.', 'error');
+      reader.readAsText(file);
+    }
+
+    function openQrImagePicker() {
+      // Do not keep the camera running while the Android photo picker is open.
+      stopQrCamera();
+      const picker = document.getElementById('qr-image-file');
+      if (picker) {
+        picker.value = '';
+        picker.click();
+      }
+    }
+
+    async function decodeQrFromImageSource(source, width, height) {
+      if (!width || !height) return '';
+      if (typeof BarcodeDetector !== 'undefined') {
+        try {
+          if (!qrDetector) qrDetector = new BarcodeDetector({ formats: ['qr_code'] });
+          const codes = await qrDetector.detect(source);
+          if (codes && codes.length && codes[0].rawValue) return codes[0].rawValue;
+        } catch (_) {}
+      }
+      if (typeof jsQR === 'function') {
+        try {
+          if (!qrCanvas) qrCanvas = document.createElement('canvas');
+          qrCanvas.width = width;
+          qrCanvas.height = height;
+          const ctx = qrCanvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(source, 0, 0, width, height);
+          const imageData = ctx.getImageData(0, 0, width, height);
+          const result = jsQR(imageData.data, width, height, { inversionAttempts: 'attemptBoth' });
+          if (result && result.data) return result.data;
+        } catch (_) {}
+      }
+      return '';
+    }
+
+    function decodeQrImageFile(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const status = document.getElementById('qr-scan-status');
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.onload = async () => {
+        try {
+          const maxSide = 1024;
+          const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+          const w = Math.round(img.width * scale);
+          const h = Math.round(img.height * scale);
+          const val = await decodeQrFromImageSource(img, w, h);
+          if (val) {
+            window.onQrCodeScanned(val);
+          } else if (status) {
+            status.textContent = currentLanguage === 'my'
+              ? 'ဤပုံထဲတွင် QR ကုဒ် မတွေ့ပါ။ ပိုကြည်လင်သော QR ပုံကို ထပ်ရွေးကြည့်ပါ။'
+              : 'No QR code detected in this image. Please try a clearer QR image.';
+          }
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        if (status) status.textContent = currentLanguage === 'my' ? 'ပုံဖိုင်ကို ဖွင့်မရပါ။' : 'Could not open image file.';
+      };
+      img.src = objUrl;
+    }
+
+    async function startQrImport() {
+      const modal = document.getElementById('qr-scan-modal');
+      const status = document.getElementById('qr-scan-status');
+      const placeholder = document.getElementById('qr-camera-placeholder');
+      if (!modal || !status || !placeholder) return;
+      stopQrCamera();
+      modal.classList.remove('hidden');
+      placeholder.classList.remove('hidden');
+      status.textContent = currentLanguage === 'my' ? 'QR ကုဒ်ကို ကင်မရာရှေ့တွင် ချိန်ပါ (သို့) QR ပုံရွေးပါ။' : 'Point camera at QR code or choose a QR image.';
+
+      // The current APK's bridge requests Android camera permission, then re-enters this function.
+      if (typeof Android !== 'undefined' && typeof Android.scanQrCode === 'function' && !qrNativePermissionRequestPending) {
+        status.textContent = currentLanguage === 'my'
+          ? 'Camera ခွင့်ပြုချက်ကို စစ်ဆေးနေသည်။ ခွင့်ပြုပြီးနောက် camera ဖွင့်ပါမည်၊ သို့မဟုတ် QR ပုံရွေးနိုင်ပါသည်။'
+          : 'Checking camera permission. The camera will start after approval; you can also choose a QR image.';
+        // This APK bridge only requests permission and calls startQrImport again; guard that
+        // second entry so it does not call Android.scanQrCode recursively forever.
+        qrNativePermissionRequestPending = true;
+        try {
+          const immediateResult = Android.scanQrCode();
+          if (typeof immediateResult === 'string' && immediateResult.trim()) {
+            window.onQrCodeScanned(immediateResult.trim());
+          }
+          return;
+        } catch (_) {
+          qrNativePermissionRequestPending = false;
+          status.textContent = currentLanguage === 'my' ? 'Android scanner မဖွင့်နိုင်ပါ။ Web camera သို့မဟုတ် QR ပုံကို သုံးပါ။' : 'Android scanner could not start. Trying web camera; you can also choose a QR image.';
+        }
+      }
+
+      // The APK's permission callback re-enters this function. Consume that one-shot callback.
+      if (qrNativePermissionRequestPending) qrNativePermissionRequestPending = false;
+      // Capture a request token after the native permission callback has been consumed.
+      const requestId = qrRequestId;
+      const hasDetector = typeof BarcodeDetector !== 'undefined' || typeof jsQR === 'function';
+      if (!hasDetector) {
+        status.textContent = currentLanguage === 'my'
+          ? 'QR ဖတ်ရန် library မရနိုင်ပါ။ Internet ချိတ်ပြီး ပြန်ဖွင့်ပါ၊ သို့မဟုတ် APK ထဲတွင် jsQR ကို local ထည့်ပါ။'
+          : 'QR decoder is unavailable. Reconnect and reload, or bundle jsQR locally in the APK.';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = currentLanguage === 'my'
+          ? 'ဤ WebView တွင် Camera API မရနိုင်ပါ။ HTTPS/WebView camera permission လိုအပ်သည်။ အောက်က QR ပုံရွေးရန်ကို သုံးပါ။'
+          : 'Camera API is unavailable in this WebView. HTTPS and Android WebView camera permission are required. Use QR Image below.';
+        return;
+      }
+
+      try {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        } catch (firstError) {
+          // Do not issue a second permission prompt after the user denied access.
+          if (firstError && (firstError.name === 'NotAllowedError' || firstError.name === 'PermissionDeniedError')) throw firstError;
+          // Some Android WebViews reject facingMode constraints; retry with the default camera.
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+        // User may have navigated away or opened the image picker during the permission prompt.
+        if (requestId !== qrRequestId || modal.classList.contains('hidden') || document.hidden) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
+        qrStream = stream;
+        const video = document.getElementById('qr-video');
+        video.srcObject = qrStream;
+        await video.play();
+        placeholder.classList.add('hidden');
+
+        const scanFrame = async () => {
+          if (!qrStream || modal.classList.contains('hidden') || document.hidden) return;
+          if (video.videoWidth && video.videoHeight) {
+            qrDetecting = true;
+            try {
+              const scale = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+              const w = Math.max(1, Math.round(video.videoWidth * scale));
+              const h = Math.max(1, Math.round(video.videoHeight * scale));
+              const val = await decodeQrFromImageSource(video, w, h);
+              if (val) {
+                window.onQrCodeScanned(val);
+                return;
+              }
+            } catch (_) {
+              // Keep scanning; the image picker remains available as a fallback.
+            } finally {
+              qrDetecting = false;
+            }
+          }
+          if (qrStream && !modal.classList.contains('hidden')) qrScanTimer = setTimeout(scanFrame, 450);
+        };
+        qrScanTimer = setTimeout(scanFrame, 250);
+      } catch (error) {
+        stopQrCamera();
+        const denied = error && (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError');
+        status.textContent = currentLanguage === 'my'
+          ? (denied
+              ? 'Camera ခွင့်ပြုချက် ပိတ်ထားသည်။ Android App permission နှင့် WebView onPermissionRequest ကို ခွင့်ပြုပါ။ မရသေးလျှင် QR ပုံရွေးပါ။'
+              : 'Camera ဖွင့်မရပါ။ APK ၏ WebView camera permission/HTTPS origin ကို စစ်ပါ၊ သို့မဟုတ် QR ပုံရွေးပါ။')
+          : (denied
+              ? 'Camera permission was denied. Grant Android app camera permission and handle WebView onPermissionRequest; otherwise choose a QR image.'
+              : 'Could not open camera. Check the APK WebView camera permission/secure origin, or choose a QR image.');
+      }
+    }
+
+    function stopQrCamera() {
+      qrRequestId++;
+      if (qrScanTimer) clearTimeout(qrScanTimer);
+      qrScanTimer = null;
+      qrDetecting = false;
+      if (qrStream) qrStream.getTracks().forEach(track => track.stop());
+      qrStream = null;
+      const video = document.getElementById('qr-video');
+      if (video) {
+        video.pause();
+        video.srcObject = null;
+      }
+      const placeholder = document.getElementById('qr-camera-placeholder');
+      if (placeholder) placeholder.classList.remove('hidden');
+    }
+
+    function stopQrScanner() {
+      stopQrCamera();
+      qrNativePermissionRequestPending = false;
+      const modal = document.getElementById('qr-scan-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    window.onQrCodeScanned = function(content) {
+      stopQrScanner();
+      placeImportedContent(content, 'QR code');
+    };
+
+    function saveImportedConfig() {
+      const input = document.getElementById('import-config-input');
+      const configs = extractConfigUris(input.value);
+      if (!configs.length) {
+        setImportStatus('သိမ်းဆည်းနိုင်သော Config link မတွေ့ပါ။', 'No supported config links to save.', 'error');
+        return;
+      }
+      let added = 0;
+      configs.forEach(config => {
+        if (importedConfigs.some(item => item.config === config)) return;
+        const nameMatch = config.match(/#(.*)$/);
+        let name = `Imported ${importedConfigs.length + 1}`;
+        if (nameMatch && nameMatch[1]) {
+          try { name = decodeURIComponent(nameMatch[1]); } catch (_) { name = nameMatch[1]; }
+        }
+        importedConfigs.push({ id: `${Date.now()}-${added}`, name, description: 'Custom', location: 'Custom', protocol: getProtocol(config), config, ping: 0 });
+        added++;
+      });
+      if (!added) {
+        setImportStatus('ဒီ Config link များကို ထည့်သွင်းပြီးဖြစ်သည်။', 'These config links are already imported.', 'error');
+        return;
+      }
+      localStorage.setItem('galaxy_imports', JSON.stringify(importedConfigs));
+      input.value = '';
+      setImportStatus(`Config ${added} ခု အောင်မြင်စွာ ထည့်သွင်းပြီးပါပြီ။`, `${added} config(s) added successfully.`);
+      addConnectionLog('OK', 'SYS', `Imported ${added} custom config(s).`);
+      renderImportedConfigsList();
+      loadServersFromURL();
+    }
+
+    function deleteImportedConfig(id) {
+      if(!confirm('Delete?')) return;
+      importedConfigs = importedConfigs.filter(c => String(c.id) !== String(id));
+      localStorage.setItem('galaxy_imports', JSON.stringify(importedConfigs));
+      addConnectionLog('INFO', 'SYS', 'Removed 1 custom imported config.');
+      renderImportedConfigsList(); loadServersFromURL();
+    }
+
+    function renderImportedConfigsList() {
+      const container = document.getElementById('imported-configs-list');
+      if (!container) return;
+      if(importedConfigs.length === 0) { container.innerHTML = '<p class="text-[10px] text-stone-400 text-center">Empty</p>'; return; }
+      container.innerHTML = importedConfigs.map(c => `
+        <div class="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl p-3 flex items-center justify-between shadow-sm">
+          <div class="flex-1 min-w-0 mr-2">
+            <h4 class="font-bold text-xs truncate">${escapeHtml(c.name)}</h4>
+            <span class="text-[8px] font-bold text-stone-400">${escapeHtml(c.protocol)}</span>
+          </div>
+          <button onclick="deleteImportedConfig('${escapeHtml(c.id)}')" class="w-8 h-8 rounded-lg bg-red-50 text-red-500 flex items-center justify-center"><i class="fas fa-trash-alt text-[10px]"></i></button>
+        </div>
+      `).join('');
+    }
+
+    // DoH endpoint and direct resolver IP presets.
+    const DNS_PRESETS = {
+      CLOUDFLARE: { remote: "https://cloudflare-dns.com/dns-query", direct: "1.1.1.1, 1.0.0.1" },
+      GOOGLE: { remote: "https://dns.google/dns-query", direct: "8.8.8.8, 8.8.4.4" },
+      QUAD9: { remote: "https://dns.quad9.net/dns-query", direct: "9.9.9.9, 149.112.112.112" },
+      ADGUARD: { remote: "https://dns.adguard.com/dns-query", direct: "94.140.14.14, 94.140.15.15" },
+      ALIDNS: { remote: "https://dns.alidns.com/dns-query", direct: "223.5.5.5, 223.6.6.6" }
+    };
+
+    function applyDnsPreset() {
+      const presetKey = document.getElementById('dns-preset-select').value;
+      if (presetKey !== 'CUSTOM' && DNS_PRESETS[presetKey]) {
+        document.getElementById('dns-input').value = DNS_PRESETS[presetKey].remote;
+        document.getElementById('direct-dns-input').value = DNS_PRESETS[presetKey].direct;
+        saveDnsSetting();
+      }
+    }
+
+    function saveDnsSetting() {
+      const remoteDns = document.getElementById('dns-input').value;
+      const directDns = document.getElementById('direct-dns-input').value;
+      if (typeof Android !== 'undefined') {
+        if (Android.saveDnsSettings) {
+          Android.saveDnsSettings(remoteDns, directDns);
+        } else if (Android.saveDns) {
+          Android.saveDns(remoteDns);
+        }
+      }
+      addConnectionLog('INFO', 'SYS', 'DNS settings updated.');
+    }
+
+    function loadDnsSettings() {
+      if (typeof Android !== 'undefined') {
+        try {
+          if (Android.getDnsSettings) {
+            const data = JSON.parse(Android.getDnsSettings());
+            document.getElementById('dns-input').value = data.remoteDns || "https://cloudflare-dns.com/dns-query";
+            document.getElementById('direct-dns-input').value = data.directDns || "1.1.1.1, 1.0.0.1";
+          } else if (Android.getDns) {
+            document.getElementById('dns-input').value = Android.getDns();
+            document.getElementById('direct-dns-input').value = "1.1.1.1, 1.0.0.1";
+          }
+        } catch (e) {}
+      }
+    }
+
+    function openAppSelector() {
+      document.getElementById('app-selector-modal').classList.remove('hidden');
+      if(typeof Android !== 'undefined' && allApps.length === 0) {
+        allApps = JSON.parse(Android.getInstalledApps());
+        renderAppsList();
+      }
+    }
+    function closeAppSelector() { document.getElementById('app-selector-modal').classList.add('hidden'); }
+
+    function renderAppsList(filtered = null) {
+      const container = document.getElementById('apps-list');
+      const data = filtered || allApps;
+      container.innerHTML = data.map(app => {
+        const isChecked = selectedApps.includes(app.packageName);
+        return `
+          <div class="flex items-center gap-3 p-3 rounded-xl hover:bg-stone-50 dark:hover:bg-zinc-800 cursor-pointer" onclick="toggleAppSelection('${escapeHtml(app.packageName)}')">
+            <div class="w-4 h-4 rounded border border-stone-300 flex items-center justify-center ${isChecked ? 'bg-blue-500 border-blue-500' : ''}">
+              ${isChecked ? '<i class="fas fa-check text-[8px] text-white"></i>' : ''}
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="text-xs font-bold truncate">${escapeHtml(app.label)}</div>
+              <div class="text-[9px] text-stone-400 truncate">${escapeHtml(app.packageName)}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleAppSelection(pkg) {
+      if(selectedApps.includes(pkg)) selectedApps = selectedApps.filter(p => p !== pkg);
+      else selectedApps.push(pkg);
+      filterApps();
+    }
+
+    function saveSelectedApps() {
+      localStorage.setItem('galaxy_selected_apps', JSON.stringify(selectedApps));
+      if(typeof Android !== 'undefined') Android.saveAppFilter(JSON.stringify(selectedApps));
+      updateSelectedAppsCount();
+      addConnectionLog('INFO', 'SYS', `Split-tunnel app filter updated (${selectedApps.length} apps).`);
+      closeAppSelector();
+    }
+
+    function updateSelectedAppsCount() {
+      const countEl = document.getElementById('selected-apps-count');
+      if (countEl) countEl.innerText = `${selectedApps.length} apps selected`;
+    }
+
+    function filterApps() {
+      const q = document.getElementById('app-search').value.toLowerCase();
+      const filtered = q ? allApps.filter(a => a.label.toLowerCase().includes(q) || a.packageName.toLowerCase().includes(q)) : allApps;
+      renderAppsList(filtered);
+    }
+
+    // CORE & VPN ADVANCED SETTINGS LOGIC
+    let connectionMode = 'VPN';
+    let bypassMode = 'GLOBAL';
+    let enableSniffing = true;
+    let enableMux = false;
+    let domainStrategy = 'IPIfNonMatch';
+
+    function loadCoreSettings() {
+      if (typeof Android !== 'undefined' && Android.getCoreSettings) {
+        try {
+          const settings = JSON.parse(Android.getCoreSettings());
+          connectionMode = settings.connectionMode || 'VPN';
+          bypassMode = settings.bypassMode || 'GLOBAL';
+          enableSniffing = settings.enableSniffing !== undefined ? settings.enableSniffing : true;
+          enableMux = settings.enableMux !== undefined ? settings.enableMux : false;
+          domainStrategy = settings.domainStrategy || 'IPIfNonMatch';
+
+          setConnMode(connectionMode, false);
+          document.getElementById('bypass-mode-select').value = bypassMode;
+          document.getElementById('domain-strategy-select').value = domainStrategy;
+          document.getElementById('sniffing-toggle').checked = enableSniffing;
+          document.getElementById('mux-toggle').checked = enableMux;
+        } catch (e) {}
+      } else {
+        setConnMode(connectionMode, false);
+      }
+    }
+
+    function setConnMode(mode, save = true) {
+      connectionMode = mode;
+      document.getElementById('conn-mode-vpn-btn').className = "py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2 " + (mode === 'VPN' ? 'border-emerald-500 bg-emerald-500/10 text-emerald-500 font-extrabold' : 'border-[var(--border-color)] opacity-70');
+      document.getElementById('conn-mode-proxy-btn').className = "py-2.5 rounded-xl border font-bold text-xs transition-all flex items-center justify-center gap-2 " + (mode === 'PROXY' ? 'border-amber-500 bg-amber-500/10 text-amber-500 font-extrabold' : 'border-[var(--border-color)] opacity-70');
+      const modeEl = document.getElementById('about-conn-mode');
+      if (modeEl) modeEl.textContent = mode;
+      if (save) saveAllCoreSettings();
+    }
+
+    function saveAllCoreSettings() {
+      bypassMode = document.getElementById('bypass-mode-select').value;
+      domainStrategy = document.getElementById('domain-strategy-select').value;
+      enableSniffing = document.getElementById('sniffing-toggle').checked;
+      enableMux = document.getElementById('mux-toggle').checked;
+
+      if (typeof Android !== 'undefined' && Android.saveCoreSettings) {
+        Android.saveCoreSettings(bypassMode, enableSniffing, enableMux, domainStrategy, connectionMode);
+      }
+      addConnectionLog('INFO', 'SYS', `Core saved: ${connectionMode}, Bypass=${bypassMode}, Mux=${enableMux ? 'ON' : 'OFF'}`);
+    }
+
+    // VPN LOGIC
+    function toggleVPN() {
+      const srv = servers[activeServerIndex];
+      disconnectRequestedByUser = vpnConnected;
+      if (typeof Android !== 'undefined' && Android.toggleVPN) {
+        if (srv) Android.toggleVPN(srv.name, srv.config);
+      }
+    }
+
+    window.updateFromAndroid = function(state, dur, dl, ul, remark) {
+      const pulseRing = document.getElementById('vpn-pulse');
+      const pwrBtn = document.getElementById('vpn-power-btn');
+      const vpnIcon = document.getElementById('vpn-icon');
+      const label = document.getElementById('vpn-status-text');
+      const telemetry = document.getElementById('vpn-telemetry');
+
+      const timerEl = document.getElementById('telemetry-timer');
+      const dlEl = document.getElementById('telemetry-dl');
+      const ulEl = document.getElementById('telemetry-ul');
+
+      // Record only lifecycle transitions: once on successful connect, once on session end.
+      // Repeated 1-second telemetry callbacks and changing remarks do not create extra entries.
+      const normalizedState = String(state || 'DISCONNECTED').toUpperCase();
+      if (normalizedState === 'CONNECTED') {
+        if (!vpnSessionActive) {
+          vpnSessionActive = true;
+          vpnSessionStartedAt = Date.now();
+          disconnectRequestedByUser = false;
+          const serverLabel = remark || (servers[activeServerIndex] && servers[activeServerIndex].name) || '';
+          addConnectionLog('OK', 'VPN', `VPN connected${serverLabel ? ` to ${serverLabel}` : ''}.`, true);
+        }
+      } else if (normalizedState !== 'CONNECTING' && vpnSessionActive) {
+        const durationMs = Math.max(0, Date.now() - vpnSessionStartedAt);
+        const totalSeconds = Math.floor(durationMs / 1000);
+        const hours = Math.floor(totalSeconds / 3600);
+        const minutes = Math.floor((totalSeconds % 3600) / 60);
+        const seconds = totalSeconds % 60;
+        const duration = hours
+          ? `${hours}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`
+          : `${minutes}m ${String(seconds).padStart(2, '0')}s`;
+        const manuallyDisconnected = disconnectRequestedByUser;
+        addConnectionLog(
+          manuallyDisconnected ? 'INFO' : 'WARN',
+          'VPN',
+          manuallyDisconnected
+            ? `VPN disconnected manually after ${duration}.`
+            : `VPN connection lost after ${duration}.`,
+          true
+        );
+        vpnSessionActive = false;
+        vpnSessionStartedAt = 0;
+        disconnectRequestedByUser = false;
+      }
+
+      if (state === 'CONNECTED') {
+        if (remark && (!servers[activeServerIndex] || servers[activeServerIndex].name !== remark)) {
+          const idx = servers.findIndex(s => s.name === remark);
+          if (idx !== -1) {
+            activeServerIndex = idx;
+            updateSelectedServerHUD();
+            filterServers();
+          }
+        }
+
+        vpnConnected = true; label.innerText = 'CONNECTED'; label.className = "text-[8px] font-black tracking-widest text-emerald-500 mt-2";
+        vpnIcon.className = "fas fa-shield-alt text-2xl text-emerald-500";
+        pwrBtn.className = "relative z-10 w-24 h-24 rounded-full bg-stone-100 dark:bg-zinc-800 border-4 border-emerald-500 bg-emerald-500/5 flex flex-col items-center justify-center transition-all";
+        pulseRing.classList.remove('hidden'); telemetry.classList.remove('hidden');
+        timerEl.innerText = dur; dlEl.innerText = dl; ulEl.innerText = ul;
+      } else if (state === 'CONNECTING') {
+        vpnConnected = true; label.innerText = 'CONNECTING...'; label.className = "text-[8px] font-black tracking-widest text-amber-500 mt-2";
+        vpnIcon.className = "fas fa-sync-alt fa-spin text-2xl text-amber-500";
+        pwrBtn.className = "relative z-10 w-24 h-24 rounded-full bg-stone-100 dark:bg-zinc-800 border-4 border-amber-500 flex flex-col items-center justify-center transition-all";
+        pulseRing.classList.add('hidden'); telemetry.classList.add('hidden');
+      } else {
+        vpnConnected = false; label.innerText = 'OFFLINE'; label.className = "text-[8px] font-black tracking-widest text-stone-400 dark:text-stone-500 mt-2";
+        vpnIcon.className = "fas fa-power-off text-2xl text-stone-400 dark:text-stone-500";
+        pwrBtn.className = "relative z-10 w-24 h-24 rounded-full bg-stone-100 dark:bg-zinc-800 border-4 border-stone-200 dark:border-zinc-700 flex flex-col items-center justify-center transition-all";
+        pulseRing.classList.add('hidden'); telemetry.classList.add('hidden');
+      }
+    };
+  </script>
+</body>
+</html>

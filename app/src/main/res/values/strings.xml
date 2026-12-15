@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Galaxy Tunnel</string>
+    <string name="cd_open_menu">Open navigation menu</string>
+    <string name="cd_close_menu">Close navigation menu</string>
+    <string name="cd_brand_logo">Galaxy Tunnel logo</string>
+    <string name="cd_vpn_power">Toggle VPN connection</string>
+    <string name="cd_ping_server">Test server latency</string>
+    <string name="cd_refresh_servers">Refresh server list</string>
+    <string name="cd_toggle_server_list">Expand or collapse server list</string>
+</resources>

@@ -1,0 +1,938 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AltRoute
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Power
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.example.i18n.GalaxyCopy
+import com.example.model.AppFontSize
+import com.example.model.AppThemeMode
+import com.example.model.BypassMode
+import com.example.model.ConnectionMode
+import com.example.model.DnsPreset
+import com.example.model.DomainStrategy
+import com.example.model.InstalledAppInfo
+import com.example.model.SplitTunnelMode
+import androidx.compose.foundation.border
+import com.example.ui.theme.GalaxyBlueDeep
+import com.example.ui.theme.GalaxyTheme
+import com.example.viewmodel.GalaxyUiState
+
+@Composable
+fun SettingsScreenFull(
+    state: GalaxyUiState,
+    copy: GalaxyCopy,
+    onSetConnectionMode: (ConnectionMode) -> Unit,
+    onSetBypassMode: (BypassMode) -> Unit,
+    onApplyDnsPreset: (DnsPreset) -> Unit,
+    onUpdateRemoteDns: (String) -> Unit,
+    onUpdateDirectDns: (String) -> Unit,
+    onSetSplitTunnelMode: (SplitTunnelMode) -> Unit,
+    onLoadInstalledApps: () -> Unit,
+    onSaveSelectedApps: (Set<String>) -> Unit,
+    onSetDomainStrategy: (DomainStrategy) -> Unit,
+    onSetSniffing: (Boolean) -> Unit,
+    onSetMux: (Boolean) -> Unit,
+    onSetVibration: (Boolean) -> Unit,
+    onSetTheme: (AppThemeMode) -> Unit,
+    onSetFontSize: (AppFontSize) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GalaxyTheme.colors
+    val core = state.coreSettings
+    val activeDnsPreset = remember(core.remoteDns, core.directDns) {
+        DnsPreset.detect(core.remoteDns, core.directDns)
+    }
+
+    var showAppPicker by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("settings_screen_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item(key = "settings_header") {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = copy.settingsTitle,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Black,
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = copy.settingsSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        item(key = "settings_main_card") {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = colors.bgSecondary,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    // 1. Connection Mode
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsSectionTitle(Icons.Filled.Hub, colors.accentIndigo, copy.connModeLabel)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SettingsChoiceButton(
+                                label = copy.vpnModeBtn,
+                                icon = Icons.Filled.Shield,
+                                iconTint = colors.accentEmerald,
+                                selected = core.connectionMode == ConnectionMode.VPN,
+                                activeColor = colors.accentEmerald,
+                                onClick = { onSetConnectionMode(ConnectionMode.VPN) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("conn_mode_vpn_button"),
+                            )
+                            SettingsChoiceButton(
+                                label = copy.proxyModeBtn,
+                                icon = Icons.Filled.Power,
+                                iconTint = colors.accentAmber,
+                                selected = core.connectionMode == ConnectionMode.PROXY,
+                                activeColor = colors.accentAmber,
+                                onClick = { onSetConnectionMode(ConnectionMode.PROXY) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("conn_mode_proxy_button"),
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.border)
+
+                    // 2. Bypass Mode (Routing Rules)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsSectionTitle(Icons.Filled.AltRoute, colors.accentCyan, copy.bypassModeLabel)
+                        SettingsDropdownSelector(
+                            selectedLabel = when (core.bypassMode) {
+                                BypassMode.GLOBAL -> copy.bypassGlobal
+                                BypassMode.LAN_CHINA -> copy.bypassLanChina
+                                BypassMode.LAN -> copy.bypassLan
+                            },
+                            options = listOf(
+                                BypassMode.GLOBAL to copy.bypassGlobal,
+                                BypassMode.LAN_CHINA to copy.bypassLanChina,
+                                BypassMode.LAN to copy.bypassLan,
+                            ),
+                            onSelect = onSetBypassMode,
+                            testTag = "bypass_mode_dropdown",
+                        )
+                    }
+
+                    HorizontalDivider(color = colors.border)
+
+                    // 3. DNS Settings (DoH & Direct DNS)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsSectionTitle(Icons.Filled.Language, colors.accentBlue, copy.dnsSettingsLabel)
+
+                        Text(
+                            text = copy.dnsPresetsLabel,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textSecondary,
+                        )
+                        SettingsDropdownSelector(
+                            selectedLabel = activeDnsPreset.label,
+                            options = DnsPreset.entries.map { it to it.label },
+                            onSelect = onApplyDnsPreset,
+                            testTag = "dns_preset_dropdown",
+                        )
+
+                        SettingsLabeledInput(
+                            label = copy.remoteDnsLabel,
+                            value = core.remoteDns,
+                            placeholder = "https://cloudflare-dns.com/dns-query",
+                            onValueChange = onUpdateRemoteDns,
+                            testTag = "remote_dns_input",
+                        )
+                        SettingsLabeledInput(
+                            label = copy.directDnsLabel,
+                            value = core.directDns,
+                            placeholder = "1.1.1.1, 1.0.0.1",
+                            onValueChange = onUpdateDirectDns,
+                            testTag = "direct_dns_input",
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = null,
+                                tint = colors.accentBlue,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .size(13.dp),
+                            )
+                            Text(
+                                text = copy.dnsHelperNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Normal,
+                                color = colors.textSecondary,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.border)
+
+                    // 4. Split Tunneling (App Filter)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SettingsSectionTitle(Icons.Filled.FilterAlt, colors.accentEmerald, copy.splitTunnelLabel)
+                            TextButton(
+                                onClick = {
+                                    onLoadInstalledApps()
+                                    showAppPicker = true
+                                },
+                                modifier = Modifier.testTag("open_app_selector_button"),
+                            ) {
+                                Text(
+                                    text = copy.selectAppsBtn,
+                                    color = colors.accentBlue,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "${core.selectedAppPackages.size} apps selected",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingsChoiceButton(
+                                label = copy.splitBypassMode,
+                                selected = core.splitTunnelMode == SplitTunnelMode.BYPASS_SELECTED,
+                                activeColor = colors.accentEmerald,
+                                onClick = { onSetSplitTunnelMode(SplitTunnelMode.BYPASS_SELECTED) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("split_mode_bypass"),
+                            )
+                            SettingsChoiceButton(
+                                label = copy.splitProxyOnlyMode,
+                                selected = core.splitTunnelMode == SplitTunnelMode.PROXY_ONLY_SELECTED,
+                                activeColor = colors.accentBlue,
+                                onClick = { onSetSplitTunnelMode(SplitTunnelMode.PROXY_ONLY_SELECTED) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("split_mode_proxy_only"),
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.border)
+
+                    // 5. Core Advanced Settings
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingsSectionTitle(Icons.Filled.Memory, colors.accentViolet, copy.coreSettingsLabel)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = copy.domainStrategyLabel,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary,
+                            )
+                            SettingsDropdownSelector(
+                                selectedLabel = when (core.domainStrategy) {
+                                    DomainStrategy.IP_IF_NON_MATCH -> copy.domainStrategyDefault
+                                    DomainStrategy.AS_IS -> copy.domainStrategyAsIs
+                                    DomainStrategy.IP_ON_DEMAND -> copy.domainStrategyOnDemand
+                                },
+                                options = listOf(
+                                    DomainStrategy.IP_IF_NON_MATCH to copy.domainStrategyDefault,
+                                    DomainStrategy.AS_IS to copy.domainStrategyAsIs,
+                                    DomainStrategy.IP_ON_DEMAND to copy.domainStrategyOnDemand,
+                                ),
+                                onSelect = onSetDomainStrategy,
+                                testTag = "domain_strategy_dropdown",
+                            )
+                        }
+
+                        SettingsSwitchRow(
+                            title = copy.trafficSniffingTitle,
+                            subtitle = copy.trafficSniffingDesc,
+                            checked = core.enableSniffing,
+                            onCheckedChange = onSetSniffing,
+                            testTag = "sniffing_switch",
+                        )
+
+                        SettingsSwitchRow(
+                            title = copy.muxTitle,
+                            subtitle = copy.muxDesc,
+                            checked = core.enableMux,
+                            onCheckedChange = onSetMux,
+                            testTag = "mux_switch",
+                        )
+                    }
+
+                    HorizontalDivider(color = colors.border)
+
+                    // 6. Vibration / Haptic Feedback Toggle
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsSectionTitle(Icons.Filled.Vibration, colors.accentCyan, copy.vibrationTitle)
+                        SettingsSwitchRow(
+                            title = copy.vibrationTitle,
+                            subtitle = copy.vibrationDesc,
+                            checked = core.vibrationEnabled,
+                            onCheckedChange = onSetVibration,
+                            testTag = "vibration_switch",
+                        )
+                    }
+
+                    HorizontalDivider(color = colors.border)
+
+                    // 7. Theme Selector
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsSectionTitle(Icons.Filled.Palette, colors.accentAmber, copy.themeLabel)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SettingsChoiceButton(
+                                label = copy.themeLight,
+                                icon = Icons.Filled.LightMode,
+                                iconTint = colors.accentAmber,
+                                selected = state.themeMode == AppThemeMode.LIGHT,
+                                activeColor = colors.accentAmber,
+                                onClick = { onSetTheme(AppThemeMode.LIGHT) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("theme_light_button"),
+                            )
+                            SettingsChoiceButton(
+                                label = copy.themeDark,
+                                icon = Icons.Filled.DarkMode,
+                                iconTint = colors.accentIndigo,
+                                selected = state.themeMode == AppThemeMode.DARK,
+                                activeColor = colors.accentIndigo,
+                                onClick = { onSetTheme(AppThemeMode.DARK) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("theme_dark_button"),
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = colors.border)
+
+                    // 8. Font Size Selector
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsSectionTitle(Icons.Filled.FormatSize, colors.accentRose, copy.textSizeLabel)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SettingsChoiceButton(
+                                label = copy.fontSmall,
+                                selected = state.fontSize == AppFontSize.SMALL,
+                                activeColor = colors.accentBlue,
+                                onClick = { onSetFontSize(AppFontSize.SMALL) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("font_small_button"),
+                            )
+                            SettingsChoiceButton(
+                                label = copy.fontMedium,
+                                selected = state.fontSize == AppFontSize.MEDIUM,
+                                activeColor = colors.accentBlue,
+                                onClick = { onSetFontSize(AppFontSize.MEDIUM) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("font_medium_button"),
+                            )
+                            SettingsChoiceButton(
+                                label = copy.fontLarge,
+                                selected = state.fontSize == AppFontSize.LARGE,
+                                activeColor = colors.accentBlue,
+                                onClick = { onSetFontSize(AppFontSize.LARGE) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("font_large_button"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+
+    if (showAppPicker) {
+        SplitTunnelAppPickerDialog(
+            apps = state.installedApps,
+            isLoading = state.isLoadingApps,
+            initialSelected = core.selectedAppPackages,
+            copy = copy,
+            onRequestLoad = onLoadInstalledApps,
+            onSave = { selected ->
+                onSaveSelectedApps(selected)
+                showAppPicker = false
+            },
+            onDismiss = { showAppPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun SettingsSectionTitle(
+    icon: ImageVector,
+    tint: Color,
+    label: String,
+) {
+    val colors = GalaxyTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = label.uppercase(),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.9.sp,
+            color = colors.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun SettingsChoiceButton(
+    label: String,
+    selected: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    iconTint: Color = activeColor,
+) {
+    val colors = GalaxyTheme.colors
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) activeColor.copy(alpha = 0.12f) else Color.Transparent,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) activeColor else colors.border,
+        ),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                color = if (selected) activeColor else colors.textPrimary,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> SettingsDropdownSelector(
+    selectedLabel: String,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    testTag: String,
+) {
+    val colors = GalaxyTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colors.surfaceElevated,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { expanded = true },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = selectedLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                )
+                Icon(
+                    imageVector = Icons.Filled.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = colors.bgSecondary,
+        ) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textPrimary,
+                        )
+                    },
+                    onClick = {
+                        onSelect(value)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsLabeledInput(
+    label: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    testTag: String,
+) {
+    val colors = GalaxyTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.textSecondary,
+        )
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary.copy(alpha = 0.65f),
+                )
+            },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textPrimary),
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                cursorColor = colors.accentBlue,
+                focusedContainerColor = colors.surfaceElevated,
+                unfocusedContainerColor = colors.surfaceElevated,
+                focusedBorderColor = colors.accentBlue,
+                unfocusedBorderColor = colors.border,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag),
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String,
+) {
+    val colors = GalaxyTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Normal,
+                color = colors.textSecondary,
+                lineHeight = 14.sp,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = GalaxyBlueDeep,
+                uncheckedThumbColor = if (colors.isDark) Color(0xFFA8A29E) else Color(0xFF475569),
+                uncheckedTrackColor = colors.surfaceElevated,
+                uncheckedBorderColor = colors.border,
+            ),
+            modifier = Modifier.testTag(testTag),
+        )
+    }
+}
+
+@Composable
+private fun SplitTunnelAppPickerDialog(
+    apps: List<InstalledAppInfo>,
+    isLoading: Boolean,
+    initialSelected: Set<String>,
+    copy: GalaxyCopy,
+    onRequestLoad: () -> Unit,
+    onSave: (Set<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = GalaxyTheme.colors
+    var search by remember { mutableStateOf("") }
+    var workingSelection by remember(initialSelected) { mutableStateOf(initialSelected) }
+
+    LaunchedEffect(Unit) {
+        onRequestLoad()
+    }
+
+    val filtered = remember(apps, search) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) apps
+        else apps.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = colors.bgSecondary,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${copy.selectAppsDialogTitle} (${workingSelection.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Black,
+                        color = colors.textPrimary,
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = copy.cancelBtn,
+                            tint = colors.textSecondary,
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.border)
+
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = {
+                        Text(
+                            text = copy.searchAppsPlaceholder,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        cursorColor = colors.accentBlue,
+                        focusedContainerColor = colors.surfaceElevated,
+                        unfocusedContainerColor = colors.surfaceElevated,
+                        focusedBorderColor = colors.accentBlue,
+                        unfocusedBorderColor = colors.border,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                        .testTag("split_tunnel_app_search"),
+                )
+
+                HorizontalDivider(color = colors.border)
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(min = 200.dp, max = 330.dp)
+                        .fillMaxWidth(),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center),
+                            color = colors.accentBlue,
+                        )
+                    } else if (filtered.isEmpty()) {
+                        Text(
+                            text = "No apps found",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            items(items = filtered, key = { it.packageName }) { app ->
+                                val checked = app.packageName in workingSelection
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            workingSelection = if (checked) {
+                                                workingSelection - app.packageName
+                                            } else {
+                                                workingSelection + app.packageName
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (checked) colors.accentBlue else colors.surfaceElevated)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (checked) colors.accentBlue else colors.border,
+                                                shape = RoundedCornerShape(6.dp),
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (checked) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = app.label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = app.packageName,
+                                            fontSize = 10.sp,
+                                            color = colors.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = colors.border)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { workingSelection = emptySet() },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Text(copy.clearAllBtn, color = colors.textSecondary, fontSize = 11.5.sp)
+                    }
+                    Button(
+                        onClick = { onSave(workingSelection) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = GalaxyBlueDeep),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("save_split_tunnel_apps_button"),
+                    ) {
+                        Text(
+                            text = copy.saveSelectionBtn,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
