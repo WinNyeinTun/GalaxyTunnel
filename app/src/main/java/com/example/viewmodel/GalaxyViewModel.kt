@@ -246,9 +246,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                     isOnline = online,
                     startup = it.startup.copy(
-                        progress = 0.12f,
-                        statusTextMy = "Xray Core နှင့် Geo Assets ပြင်ဆင်နေသည်...",
-                        statusTextEn = "Initializing Xray Core & Geo assets...",
+                        progress = 0.14f,
+                        statusTextMy = "ချိတ်ဆက်မှု စစ်ဆေးနေသည်...",
+                        statusTextEn = "Checking connection...",
                         coreStep = SplashStepInfo(SplashStepStatus.ACTIVE, "Init"),
                     ),
                 )
@@ -268,9 +268,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     startup = it.startup.copy(
-                        progress = 0.28f,
-                        statusTextMy = "$coreBadge အဆင်သင့်ဖြစ်ပါပြီ",
-                        statusTextEn = "$coreBadge ready",
+                        progress = 0.30f,
+                        statusTextMy = "အချက်အလက်များ စစ်ဆေးနေသည်...",
+                        statusTextEn = "Checking info...",
                         coreStep = SplashStepInfo(SplashStepStatus.DONE, coreBadge),
                         syncStep = SplashStepInfo(
                             SplashStepStatus.ACTIVE,
@@ -287,9 +287,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     _uiState.update { state ->
                         state.copy(
                             startup = state.startup.copy(
-                                progress = progress.coerceAtMost(0.65f),
-                                statusTextMy = "ဆာဗာစာရင်း ဒေါင်းလုဒ်ဆွဲနေသည်...",
-                                statusTextEn = "Downloading server feed...",
+                                progress = progress.coerceAtMost(0.66f),
+                                statusTextMy = "ဆာဗာစာရင်း ရယူနေသည်...",
+                                statusTextEn = "Checking server list...",
                             )
                         )
                     }
@@ -377,9 +377,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update {
                     it.copy(
                         startup = it.startup.copy(
-                            progress = 0.78f,
-                            statusTextMy = "${activeNode.name} ကို Ping စစ်နေသည်...",
-                            statusTextEn = "Testing ${activeNode.name}...",
+                            progress = 0.80f,
+                            statusTextMy = "ဆာဗာလိုင်း စစ်ဆေးနေသည်...",
+                            statusTextEn = "Checking node latency...",
                             pingStep = SplashStepInfo(SplashStepStatus.ACTIVE, "Testing"),
                         ),
                     )
@@ -445,8 +445,8 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     startup = it.startup.copy(
                         progress = 1f,
                         isLaunching = true,
-                        statusTextMy = "စတင်ပျံသန်းနေပါပြီ...",
-                        statusTextEn = "Launching...",
+                        statusTextMy = "အဆင်သင့်ဖြစ်ပါပြီ",
+                        statusTextEn = "Ready",
                     ),
                 )
             }

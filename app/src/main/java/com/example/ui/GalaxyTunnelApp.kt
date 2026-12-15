@@ -556,7 +556,7 @@ private fun GalaxySidebarDrawer(
                     color = colors.textSecondary,
                 )
                 Text(
-                    text = "v1.0.0",
+                    text = "v${com.example.BuildConfig.VERSION_NAME}",
                     fontFamily = FiraCodeFontFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,

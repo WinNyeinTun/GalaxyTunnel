@@ -264,7 +264,9 @@ fun paletteForServer(server: ServerNode, fallbackIndex: Int, isDark: Boolean): N
 }
 
 /**
- * Low-power Neon Edge-Glow Server Card using a crisp static gradient rim (zero idle 60fps GPU drain).
+ * Clean, single-accent Server Card designed for Slate/Charcoal Dark & Crisp Light themes.
+ * Uses calm surface elevation + subtle soft cyan highlight only for the selected server,
+ * replacing rainbow borders and cluttered multi-badge rows.
  */
 @Composable
 fun NeonServerCard(
@@ -277,222 +279,157 @@ fun NeonServerCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = GalaxyTheme.colors
-    val palette = paletteForServer(server, index, colors.isDark)
+    val shape = RoundedCornerShape(12.dp)
 
-    val outerShape = RoundedCornerShape(12.dp)
-    val innerShape = RoundedCornerShape(10.5.dp)
-    val borderBrush = remember(palette, isActive, colors.isDark) {
-        val primaryAlpha = when {
-            isActive && colors.isDark -> 0.85f
-            isActive && !colors.isDark -> 0.90f
-            colors.isDark -> 0.36f
-            else -> 0.48f
-        }
-        val midAlpha = when {
-            isActive && colors.isDark -> 0.30f
-            isActive && !colors.isDark -> 0.42f
-            colors.isDark -> 0.14f
-            else -> 0.22f
-        }
-        val secondaryAlpha = when {
-            isActive && colors.isDark -> 0.95f
-            isActive && !colors.isDark -> 0.95f
-            colors.isDark -> 0.42f
-            else -> 0.56f
-        }
-        Brush.linearGradient(
-            colors = listOf(
-                palette.glowPrimary.copy(alpha = primaryAlpha),
-                palette.glowPrimary.copy(alpha = midAlpha),
-                palette.glowSecondary.copy(alpha = secondaryAlpha),
-            ),
-        )
+    val cardBg = if (isActive) {
+        if (colors.isDark) colors.surfaceElevated else colors.accentSky.copy(alpha = 0.08f)
+    } else {
+        colors.bgSecondary
+    }
+    val cardBorderColor = if (isActive) {
+        colors.accentSky.copy(alpha = if (colors.isDark) 0.58f else 0.70f)
+    } else {
+        colors.border
     }
 
-    Box(
+    val statusDotColor = when (server.health) {
+        ServerHealth.ONLINE -> colors.accentEmerald
+        ServerHealth.SLOW, ServerHealth.CHECKING -> colors.accentAmber
+        ServerHealth.OFFLINE -> colors.accentRose
+        ServerHealth.UNKNOWN -> colors.textSecondary.copy(alpha = 0.55f)
+    }
+    val pingColor = when {
+        server.health == ServerHealth.OFFLINE -> colors.accentRose
+        server.pingMs in 1..180 -> colors.accentEmerald
+        server.pingMs in 181..360 -> colors.accentAmber
+        server.pingMs > 360 -> colors.accentRose
+        else -> colors.textSecondary
+    }
+
+    Surface(
+        shape = shape,
+        color = cardBg,
+        border = BorderStroke(if (isActive) 1.2.dp else 1.dp, cardBorderColor),
         modifier = modifier
             .fillMaxWidth()
             .testTag("server_card_$index")
-            .clip(outerShape)
-            .background(borderBrush)
-            .padding(if (isActive) 1.7.dp else 1.2.dp)
-            .clip(innerShape)
-            .background(colors.bgSecondary)
+            .clip(shape)
             .clickable(onClick = onSelect),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 11.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
+            // Left active bar (subtle cyan accent only when selected)
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                    .width(3.dp)
+                    .height(26.dp)
+                    .clip(CircleShape)
+                    .background(if (isActive) colors.accentSky else Color.Transparent),
+            )
+
+            // Compact online/health dot
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusDotColor),
+            )
+
+            // Server Name + subtle single protocol/location subtitle
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(5.dp),
-                        color = palette.badgeBg,
-                        border = BorderStroke(1.dp, palette.badgeBorder),
-                    ) {
-                        Text(
-                            text = server.protocol.uppercase(),
-                            color = palette.accent,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
-                        )
-                    }
-
-                    if (server.pingMs > 0) {
-                        Text(
-                            text = "${server.pingMs}ms",
-                            color = colors.accentEmerald,
-                            fontFamily = FiraCodeFontFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-
-                    ServerHealthBadge(health = server.health, copy = copy)
-
-                    Spacer(modifier = Modifier.weight(1f))
-
+                    Text(
+                        text = server.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     if (isActive) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.accentEmerald.copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, colors.accentEmerald.copy(alpha = 0.35f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = colors.accentEmerald,
-                                    modifier = Modifier.size(9.dp),
-                                )
-                                Text(
-                                    text = copy.healthActive,
-                                    color = colors.accentEmerald,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Black,
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = copy.healthActive,
+                            tint = colors.accentSky,
+                            modifier = Modifier.size(14.dp),
+                        )
                     }
                 }
 
+                val metaText = buildString {
+                    append(server.protocol.uppercase())
+                    if (server.location.isNotBlank()) {
+                        append(" · ")
+                        append(server.location)
+                    }
+                }
                 Text(
-                    text = server.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colors.textPrimary,
+                    text = metaText,
+                    color = colors.textSecondary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onPing)
-                    .testTag("ping_server_button_$index"),
-                contentAlignment = Alignment.Center,
+            // Ping readout + quick ping button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (server.health == ServerHealth.CHECKING) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 1.8.dp,
-                        color = colors.accentAmber,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = stringResource(R.string.cd_ping_server),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                val pingLabel = when {
+                    server.health == ServerHealth.CHECKING -> "..."
+                    server.pingMs > 0 -> "${server.pingMs} ms"
+                    server.health == ServerHealth.OFFLINE -> copy.healthOffline
+                    else -> "--"
+                }
+                Text(
+                    text = pingLabel,
+                    color = pingColor,
+                    fontFamily = FiraCodeFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onPing)
+                        .testTag("ping_server_button_$index"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (server.health == ServerHealth.CHECKING) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.8.dp,
+                            color = colors.accentAmber,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Bolt,
+                            contentDescription = stringResource(R.string.cd_ping_server),
+                            tint = if (isActive) colors.accentSky else colors.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-@Composable
-private fun ServerHealthBadge(
-    health: ServerHealth,
-    copy: GalaxyCopy,
-) {
-    val colors = GalaxyTheme.colors
-    val (tint, label) = when (health) {
-        ServerHealth.CHECKING -> colors.accentAmber to copy.healthChecking
-        ServerHealth.ONLINE -> colors.accentEmerald to copy.healthOnline
-        ServerHealth.SLOW -> colors.accentAmber to copy.healthSlow
-        ServerHealth.OFFLINE -> colors.accentRose to copy.healthOffline
-        ServerHealth.UNKNOWN -> colors.textSecondary to copy.healthNotChecked
-    }
-
-    Surface(
-        shape = RoundedCornerShape(5.dp),
-        color = tint.copy(alpha = 0.10f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.24f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 1.5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-        ) {
-            when (health) {
-                ServerHealth.CHECKING -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(8.dp),
-                        strokeWidth = 1.5.dp,
-                        color = tint,
-                    )
-                }
-                ServerHealth.ONLINE -> Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(9.dp),
-                )
-                ServerHealth.SLOW -> Icon(
-                    imageVector = Icons.Filled.ErrorOutline,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(9.dp),
-                )
-                ServerHealth.OFFLINE -> Icon(
-                    imageVector = Icons.Filled.Cancel,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(9.dp),
-                )
-                ServerHealth.UNKNOWN -> Icon(
-                    imageVector = Icons.Filled.HelpOutline,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(9.dp),
-                )
-            }
-            Text(
-                text = label,
-                color = tint,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Black,
-            )
-        }
-    }
-}

@@ -472,7 +472,7 @@ fun AboutAppScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column {
-                    AboutSpecRow(copy.aboutAppVerLabel, "v1.0.0", colors.accentBlue)
+                    AboutSpecRow(copy.aboutAppVerLabel, "v${com.example.BuildConfig.VERSION_NAME}", colors.accentSky)
                     HorizontalDivider(color = colors.border)
                     AboutSpecRow(copy.aboutCoreVerLabel, coreVersion, colors.accentEmerald)
                     HorizontalDivider(color = colors.border)

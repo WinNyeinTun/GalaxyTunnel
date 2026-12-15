@@ -2,14 +2,14 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Galaxy Tunnel Deep Space & Stone Surface Tokens
-val SpaceDeepBg = Color(0xFF06080F)
-val DarkBgPrimary = Color(0xFF0A0A09)
-val DarkBgSecondary = Color(0xFF161614)
-val DarkSurfaceElevated = Color(0xFF1F1F1D)
-val DarkBorder = Color(0xFF272724)
-val DarkTextPrimary = Color(0xFFF5F5F4)
-val DarkTextSecondary = Color(0xFFA8A29E)
+// Galaxy Tunnel Deep Space & Slate Charcoal Navy Surface Tokens
+val SpaceDeepBg = Color(0xFF020612)
+val DarkBgPrimary = Color(0xFF11151C)
+val DarkBgSecondary = Color(0xFF181E29)
+val DarkSurfaceElevated = Color(0xFF1E2634)
+val DarkBorder = Color(0x12FFFFFF) // rgba(255, 255, 255, 0.07)
+val DarkTextPrimary = Color(0xFFEAEFF7)
+val DarkTextSecondary = Color(0xFF8F9BB0)
 
 val LightBgPrimary = Color(0xFFEEF2F6)
 val LightBgSecondary = Color(0xFFFFFFFF)

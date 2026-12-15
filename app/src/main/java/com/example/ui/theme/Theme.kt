@@ -73,11 +73,11 @@ private val LightExtendedColors = GalaxyExtendedColors(
 val LocalGalaxyColors = staticCompositionLocalOf { DarkExtendedColors }
 
 private val GalaxyDarkColorScheme = darkColorScheme(
-    primary = GalaxyBlue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF1E3A5F),
+    primary = GalaxySky,
+    onPrimary = Color(0xFF081421),
+    primaryContainer = Color(0xFF1A2F4A),
     onPrimaryContainer = Color(0xFFBAE6FD),
-    secondary = GalaxyCyan,
+    secondary = GalaxyTeal,
     onSecondary = SpaceDeepBg,
     tertiary = GalaxyEmeraldLight,
     background = DarkBgPrimary,
@@ -87,7 +87,7 @@ private val GalaxyDarkColorScheme = darkColorScheme(
     surfaceVariant = DarkSurfaceElevated,
     onSurfaceVariant = DarkTextSecondary,
     outline = DarkBorder,
-    outlineVariant = Color(0xFF33332F),
+    outlineVariant = Color(0x1FFFFFFF),
     error = GalaxyRoseLight,
     onError = Color.White,
 )
