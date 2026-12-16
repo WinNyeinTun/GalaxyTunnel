@@ -85,6 +85,7 @@ import com.example.model.AppLanguage
 import com.example.model.ConnectionMode
 import com.example.model.VpnConnectionState
 import com.example.ui.components.GalaxyRocketBadge
+import com.example.ui.components.LiquidBrandText
 import com.example.util.HapticStyle
 import com.example.ui.screens.AboutAppScreen
 import com.example.ui.screens.ConnectionLogsScreen
@@ -95,8 +96,8 @@ import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.SettingsScreenFull
 import com.example.ui.screens.SplashScreenOverlay
 import com.example.ui.theme.FiraCodeFontFamily
+import com.example.ui.theme.GalaxyBlue
 import com.example.ui.theme.GalaxyTheme
-import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.viewmodel.GalaxyUiState
 import com.example.viewmodel.GalaxyViewModel
 import kotlinx.coroutines.launch
@@ -346,13 +347,11 @@ private fun GalaxyTopHeaderBar(
                             modifier = Modifier.size(21.dp),
                         )
                     }
-                    GalaxyRocketBadge(containerSize = 30.dp, iconSize = 26.dp, cornerRadius = 8.dp)
-                    Text(
+                    GalaxyRocketBadge(containerSize = 36.dp, iconSize = 24.dp, cornerRadius = 11.dp)
+                    LiquidBrandText(
                         text = copy.appTitle,
-                        fontFamily = SpaceGroteskFontFamily,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.5.sp,
-                        color = colors.textPrimary,
                     )
                 }
 
@@ -443,13 +442,11 @@ private fun GalaxySidebarDrawer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    GalaxyRocketBadge(containerSize = 38.dp, iconSize = 34.dp, cornerRadius = 11.dp)
-                    Text(
+                    GalaxyRocketBadge(containerSize = 36.dp, iconSize = 24.dp, cornerRadius = 11.dp)
+                    LiquidBrandText(
                         text = copy.appTitle,
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
                         fontSize = 19.sp,
-                        color = colors.textPrimary,
+                        fontWeight = FontWeight.ExtraBold,
                     )
                 }
                 IconButton(
@@ -591,9 +588,9 @@ private fun SidebarNavItem(
 ) {
     val colors = GalaxyTheme.colors
     val activeBg = if (colors.isDark) {
-        colors.surfaceElevated
+        Color(0xA6272724)
     } else {
-        colors.surfaceElevated
+        GalaxyBlue.copy(alpha = 0.08f)
     }
 
     Row(

@@ -444,13 +444,17 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                     startup = it.startup.copy(
                         progress = 1f,
-                        isLaunching = true,
-                        statusTextMy = "အဆင်သင့်ဖြစ်ပါပြီ",
-                        statusTextEn = "Ready",
+                        isLaunching = false,
+                        statusTextMy = "စတင်ပျံသန်းနေပါပြီ...",
+                        statusTextEn = "Launching...",
                     ),
                 )
             }
-            delay(620L)
+            delay(180L)
+            _uiState.update {
+                it.copy(startup = it.startup.copy(isLaunching = true))
+            }
+            delay(680L)
             _uiState.update {
                 it.copy(startup = it.startup.copy(isVisible = false))
             }

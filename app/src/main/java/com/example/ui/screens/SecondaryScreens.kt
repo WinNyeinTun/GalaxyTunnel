@@ -67,6 +67,7 @@ import com.example.model.ConnectionLogEntry
 import com.example.model.LogFilter
 import com.example.model.LogLevel
 import com.example.ui.components.GalaxyRocketBadge
+import com.example.ui.components.LiquidBrandText
 import com.example.ui.theme.FiraCodeFontFamily
 import com.example.ui.theme.GalaxyBlueDeep
 import com.example.ui.theme.GalaxyTheme
@@ -440,18 +441,16 @@ fun AboutAppScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     GalaxyRocketBadge(
-                        containerSize = 68.dp,
-                        iconSize = 62.dp,
-                        cornerRadius = 18.dp,
+                        containerSize = 64.dp,
+                        iconSize = 44.dp,
+                        cornerRadius = 16.dp,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(
+                    LiquidBrandText(
                         text = "GALAXY TUNNEL",
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Black,
                         fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
                         letterSpacing = 1.2.sp,
-                        color = colors.textPrimary,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
