@@ -9,11 +9,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -84,8 +87,10 @@ import com.example.model.AppDestination
 import com.example.model.AppLanguage
 import com.example.model.ConnectionMode
 import com.example.model.VpnConnectionState
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.ui.components.GalaxyRocketBadge
 import com.example.ui.components.LiquidBrandText
+import com.example.ui.components.LocalDecorativeAnimationsEnabled
 import com.example.util.HapticStyle
 import com.example.ui.screens.AboutAppScreen
 import com.example.ui.screens.ConnectionLogsScreen
@@ -145,11 +150,16 @@ fun GalaxyTunnelApp(
     }
 
     fun handlePowerButtonTap() {
-        viewModel.triggerHaptic(HapticStyle.HEAVY_ACTION)
         if (state.vpnState != VpnConnectionState.DISCONNECTED) {
+            viewModel.triggerHaptic(HapticStyle.HEAVY_ACTION)
             viewModel.stopTunnelNow()
             return
         }
+        if (!state.isOnline) {
+            viewModel.triggerOfflineBlockedFeedback()
+            return
+        }
+        viewModel.triggerHaptic(HapticStyle.HEAVY_ACTION)
         if (state.activeServer == null) {
             viewModel.notifyNoServerSelected()
             return
@@ -182,6 +192,7 @@ fun GalaxyTunnelApp(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalDecorativeAnimationsEnabled provides !state.startup.isVisible) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
@@ -222,11 +233,33 @@ fun GalaxyTunnelApp(
                         .padding(innerPadding),
                     contentAlignment = Alignment.TopCenter,
                 ) {
+                    val tabOrder = remember {
+                        mapOf(
+                            AppDestination.SERVERS to 0,
+                            AppDestination.IMPORT to 1,
+                            AppDestination.SETTINGS to 2,
+                            AppDestination.HELP to 3,
+                        )
+                    }
+                    val ease = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
                     AnimatedContent(
                         targetState = state.currentDestination,
                         transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 28 })
-                                .togetherWith(fadeOut(tween(150)))
+                            val fromIdx = tabOrder[initialState]
+                            val toIdx = tabOrder[targetState]
+                            if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+                                val dir = if (toIdx > fromIdx) 1 else -1
+                                (fadeIn(tween(340, easing = ease)) +
+                                    slideInHorizontally(tween(380, easing = ease)) { w -> dir * (w / 5) })
+                                    .togetherWith(
+                                        fadeOut(tween(180)) +
+                                            slideOutHorizontally(tween(240, easing = ease)) { w -> -dir * (w / 10) }
+                                    )
+                            } else {
+                                (fadeIn(tween(280, easing = ease)) +
+                                    slideInVertically(tween(340, easing = ease)) { it / 20 })
+                                    .togetherWith(fadeOut(tween(160)))
+                            }
                         },
                         label = "page_transition",
                         modifier = Modifier
@@ -241,6 +274,9 @@ fun GalaxyTunnelApp(
                                 onDismissVpnError = viewModel::dismissVpnError,
                                 onManualUpdate = viewModel::refreshServersManually,
                                 onRetryInternet = viewModel::checkConnectivityAndRetry,
+                                onRefreshExitIp = { viewModel.checkRealExitIp(initialDelayMs = 0L) },
+                                onSelectFastest = viewModel::selectFastestServer,
+                                onToggleSortByPing = viewModel::toggleSortByPing,
                                 onToggleServerList = viewModel::toggleServerListExpanded,
                                 onSearchChange = viewModel::updateSearchQuery,
                                 onSelectServer = viewModel::selectServer,
@@ -260,6 +296,8 @@ fun GalaxyTunnelApp(
                                 onLoadUriIntoBuilder = viewModel::loadUriIntoBuilder,
                                 onBuildUri = viewModel::buildUriFromBuilder,
                                 onSaveConfigs = viewModel::saveImportedConfigs,
+                                onCopyImported = viewModel::copyImportedConfig,
+                                onEditImported = viewModel::editImportedConfig,
                                 onDeleteImported = viewModel::deleteImportedConfig,
                             )
                             AppDestination.SETTINGS -> SettingsScreenFull(
@@ -268,8 +306,8 @@ fun GalaxyTunnelApp(
                                 onSetConnectionMode = viewModel::setConnectionMode,
                                 onSetBypassMode = viewModel::setBypassMode,
                                 onApplyDnsPreset = viewModel::applyDnsPreset,
-                                onUpdateRemoteDns = viewModel::updateRemoteDns,
-                                onUpdateDirectDns = viewModel::updateDirectDns,
+                                onSaveDns = viewModel::validateAndSaveDns,
+                                onClearDnsFeedback = viewModel::clearDnsFeedback,
                                 onSetSplitTunnelMode = viewModel::setSplitTunnelMode,
                                 onLoadInstalledApps = viewModel::loadInstalledApps,
                                 onSaveSelectedApps = viewModel::saveSelectedAppPackages,
@@ -299,6 +337,7 @@ fun GalaxyTunnelApp(
                     }
                 }
             }
+        }
         }
 
         // Rocket Launch & Real-Time Pipeline Splash Overlay
@@ -676,12 +715,14 @@ private fun GalaxyBottomNavBar(
                 items.forEach { (dest, label, icon) ->
                     val selected = current == dest
                     val tint = if (selected) colors.accentBlue else colors.textSecondary
+                    val pillBg = if (selected) GalaxyBlue.copy(alpha = 0.08f) else Color.Transparent
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier
                             .testTag("bottom_nav_${dest.name.lowercase()}")
                             .clip(RoundedCornerShape(10.dp))
+                            .background(pillBg)
                             .clickable { onSelect(dest) }
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                     ) {

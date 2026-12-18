@@ -61,6 +61,36 @@ enum class ServerHealth {
     OFFLINE,
 }
 
+data class ServerGeoInfo(
+    val ip: String = "",
+    val countryCode: String = "",
+    val country: String = "",
+    val city: String = "",
+    val org: String = "",
+    val isCdn: Boolean = false,
+    val timestamp: Long = 0L,
+)
+
+data class ExitIpInfo(
+    val ip: String,
+    val countryCode: String,
+    val flag: String,
+    val place: String,
+)
+
+sealed interface ExitIpState {
+    data object Idle : ExitIpState
+    data object Checking : ExitIpState
+    data class Verified(val info: ExitIpInfo) : ExitIpState
+    data object Unavailable : ExitIpState
+}
+
+data class DnsFeedbackMessage(
+    val message: String,
+    val isError: Boolean = false,
+    val errorField: String? = null,
+)
+
 data class ServerNode(
     val id: String,
     val name: String,
@@ -71,6 +101,7 @@ data class ServerNode(
     val pingMs: Int = 0,
     val health: ServerHealth = ServerHealth.UNKNOWN,
     val isCustom: Boolean = false,
+    val geo: ServerGeoInfo? = null,
 )
 
 enum class LogLevel {
@@ -177,17 +208,24 @@ enum class DnsPreset(
     val remoteDoh: String,
     val directDns: String,
 ) {
-    CUSTOM("CUSTOM", "Custom DNS Configuration", "", ""),
     CLOUDFLARE("CLOUDFLARE", "Cloudflare DoH", "https://cloudflare-dns.com/dns-query", "1.1.1.1, 1.0.0.1"),
     GOOGLE("GOOGLE", "Google DoH", "https://dns.google/dns-query", "8.8.8.8, 8.8.4.4"),
     QUAD9("QUAD9", "Quad9 DoH", "https://dns.quad9.net/dns-query", "9.9.9.9, 149.112.112.112"),
-    ADGUARD("ADGUARD", "AdGuard DoH", "https://dns.adguard.com/dns-query", "94.140.14.14, 94.140.15.15"),
+    ADGUARD("ADGUARD", "AdGuard DoH", "https://dns.adguard-dns.com/dns-query", "94.140.14.14, 94.140.15.15"),
     ALIDNS("ALIDNS", "AliDNS DoH", "https://dns.alidns.com/dns-query", "223.5.5.5, 223.6.6.6"),
+    CUSTOM("CUSTOM", "Custom DNS Configuration", "", ""),
     ;
 
     companion object {
+        const val LEGACY_ADGUARD_DOH = "https://dns.adguard.com/dns-query"
+
+        fun normalizeLegacyRemoteDoh(raw: String): String {
+            val r = raw.trim()
+            return if (r == LEGACY_ADGUARD_DOH) ADGUARD.remoteDoh else r
+        }
+
         fun detect(remote: String, direct: String): DnsPreset {
-            val r = remote.trim()
+            val r = normalizeLegacyRemoteDoh(remote)
             val d = direct.trim()
             return entries.firstOrNull {
                 it != CUSTOM && it.remoteDoh == r && it.directDns == d

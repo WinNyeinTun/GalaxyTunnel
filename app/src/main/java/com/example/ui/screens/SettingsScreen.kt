@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -96,8 +97,8 @@ fun SettingsScreenFull(
     onSetConnectionMode: (ConnectionMode) -> Unit,
     onSetBypassMode: (BypassMode) -> Unit,
     onApplyDnsPreset: (DnsPreset) -> Unit,
-    onUpdateRemoteDns: (String) -> Unit,
-    onUpdateDirectDns: (String) -> Unit,
+    onSaveDns: (String, String) -> Boolean,
+    onClearDnsFeedback: () -> Unit,
     onSetSplitTunnelMode: (SplitTunnelMode) -> Unit,
     onLoadInstalledApps: () -> Unit,
     onSaveSelectedApps: (Set<String>) -> Unit,
@@ -116,6 +117,9 @@ fun SettingsScreenFull(
     }
 
     var showAppPicker by remember { mutableStateOf(false) }
+    var dnsEditorExpanded by remember { mutableStateOf(activeDnsPreset == DnsPreset.CUSTOM) }
+    var draftRemoteDns by remember(core.remoteDns) { mutableStateOf(core.remoteDns) }
+    var draftDirectDns by remember(core.directDns) { mutableStateOf(core.directDns) }
 
     LazyColumn(
         modifier = modifier
@@ -210,9 +214,40 @@ fun SettingsScreenFull(
 
                     HorizontalDivider(color = colors.border)
 
-                    // 3. DNS Settings (DoH & Direct DNS)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SettingsSectionTitle(Icons.Filled.Language, colors.accentBlue, copy.dnsSettingsLabel)
+                    // 3. DNS Settings (Preset Summary + Collapsible Custom Editor + Validation)
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                SettingsSectionTitle(Icons.Filled.Language, colors.accentBlue, copy.dnsSettingsLabel)
+                            }
+                            if (activeDnsPreset != DnsPreset.CUSTOM && !dnsEditorExpanded) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = colors.accentBlue.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            draftRemoteDns = core.remoteDns
+                                            draftDirectDns = core.directDns
+                                            dnsEditorExpanded = true
+                                        }
+                                        .testTag("customize_dns_button"),
+                                ) {
+                                    Text(
+                                        text = copy.customizeDnsBtn,
+                                        color = colors.accentBlue,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
 
                         Text(
                             text = copy.dnsPresetsLabel,
@@ -221,46 +256,155 @@ fun SettingsScreenFull(
                             color = colors.textSecondary,
                         )
                         SettingsDropdownSelector(
-                            selectedLabel = activeDnsPreset.label,
+                            selectedLabel = if (dnsEditorExpanded && activeDnsPreset != DnsPreset.CUSTOM) {
+                                DnsPreset.CUSTOM.label
+                            } else {
+                                activeDnsPreset.label
+                            },
                             options = DnsPreset.entries.map { it to it.label },
-                            onSelect = onApplyDnsPreset,
+                            onSelect = { preset ->
+                                if (preset == DnsPreset.CUSTOM) {
+                                    draftRemoteDns = core.remoteDns
+                                    draftDirectDns = core.directDns
+                                    dnsEditorExpanded = true
+                                    onClearDnsFeedback()
+                                } else {
+                                    onApplyDnsPreset(preset)
+                                    draftRemoteDns = preset.remoteDoh
+                                    draftDirectDns = preset.directDns
+                                    dnsEditorExpanded = false
+                                }
+                            },
                             testTag = "dns_preset_dropdown",
                         )
 
-                        SettingsLabeledInput(
-                            label = copy.remoteDnsLabel,
-                            value = core.remoteDns,
-                            placeholder = "https://cloudflare-dns.com/dns-query",
-                            onValueChange = onUpdateRemoteDns,
-                            testTag = "remote_dns_input",
-                        )
-                        SettingsLabeledInput(
-                            label = copy.directDnsLabel,
-                            value = core.directDns,
-                            placeholder = "1.1.1.1, 1.0.0.1",
-                            onValueChange = onUpdateDirectDns,
-                            testTag = "direct_dns_input",
-                        )
+                        // Compact read-only summary when a preset is active and custom editor is collapsed
+                        if (!dnsEditorExpanded && activeDnsPreset != DnsPreset.CUSTOM) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = colors.surfaceElevated,
+                                border = BorderStroke(1.dp, colors.border),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = "${copy.dnsDohPrefix}: ${core.remoteDns}",
+                                        fontSize = 10.5.sp,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${copy.dnsDirectPrefix}: ${core.directDns}",
+                                        fontSize = 10.5.sp,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = null,
-                                tint = colors.accentBlue,
+                        // Collapsible Custom DNS Editor
+                        AnimatedVisibility(visible = dnsEditorExpanded || activeDnsPreset == DnsPreset.CUSTOM) {
+                            val errField = state.dnsFeedback?.takeIf { it.isError }?.errorField
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingsLabeledInput(
+                                    label = copy.remoteDnsLabel,
+                                    value = draftRemoteDns,
+                                    placeholder = "https://cloudflare-dns.com/dns-query",
+                                    isError = errField == "remote",
+                                    onValueChange = {
+                                        draftRemoteDns = it
+                                        if (errField == "remote") onClearDnsFeedback()
+                                    },
+                                    testTag = "remote_dns_input",
+                                )
+                                SettingsLabeledInput(
+                                    label = copy.directDnsLabel,
+                                    value = draftDirectDns,
+                                    placeholder = "1.1.1.1, 1.0.0.1",
+                                    isError = errField == "direct",
+                                    onValueChange = {
+                                        draftDirectDns = it
+                                        if (errField == "direct") onClearDnsFeedback()
+                                    },
+                                    testTag = "direct_dns_input",
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Info,
+                                        contentDescription = null,
+                                        tint = colors.accentBlue,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .size(13.dp),
+                                    )
+                                    Text(
+                                        text = copy.dnsHelperNote,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Normal,
+                                        color = colors.textSecondary,
+                                        lineHeight = 15.sp,
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        val ok = onSaveDns(draftRemoteDns, draftDirectDns)
+                                        if (ok && DnsPreset.detect(draftRemoteDns, draftDirectDns) != DnsPreset.CUSTOM) {
+                                            dnsEditorExpanded = false
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GalaxyBlueDeep,
+                                        contentColor = Color.White,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("save_dns_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = copy.saveDnsBtn,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Inline DNS validation error / save confirmation banner
+                        state.dnsFeedback?.let { fb ->
+                            val tone = if (fb.isError) colors.accentRose else colors.accentEmerald
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = tone.copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, tone.copy(alpha = 0.30f)),
                                 modifier = Modifier
-                                    .padding(top = 2.dp)
-                                    .size(13.dp),
-                            )
-                            Text(
-                                text = copy.dnsHelperNote,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Normal,
-                                color = colors.textSecondary,
-                                lineHeight = 15.sp,
-                            )
+                                    .fillMaxWidth()
+                                    .testTag("dns_feedback_banner"),
+                            ) {
+                                Text(
+                                    text = fb.message,
+                                    color = tone,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                )
+                            }
                         }
                     }
 
@@ -643,6 +787,7 @@ private fun SettingsLabeledInput(
     placeholder: String,
     onValueChange: (String) -> Unit,
     testTag: String,
+    isError: Boolean = false,
 ) {
     val colors = GalaxyTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -650,13 +795,14 @@ private fun SettingsLabeledInput(
             text = label,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = colors.textSecondary,
+            color = if (isError) colors.accentRose else colors.textSecondary,
         )
         GalaxyCompactTextField(
             value = value,
             onValueChange = onValueChange,
             placeholder = placeholder,
             singleLine = true,
+            isError = isError,
             modifier = Modifier.testTag(testTag),
         )
     }

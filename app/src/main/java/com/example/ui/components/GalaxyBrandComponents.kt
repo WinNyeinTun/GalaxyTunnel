@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -45,26 +47,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
@@ -84,6 +83,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.data.GeoIpResolver
 import com.example.i18n.GalaxyCopy
 import com.example.model.ServerHealth
 import com.example.model.ServerNode
@@ -94,6 +94,20 @@ import com.example.ui.theme.GalaxyBlue
 import com.example.ui.theme.GalaxyBlueDeep
 import com.example.ui.theme.GalaxyEmerald
 import com.example.ui.theme.GalaxyEmeraldLight
+import com.example.ui.theme.GalaxyRose
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import com.example.ui.theme.GalaxyTheme
 import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlin.math.PI
@@ -101,27 +115,75 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Observes app lifecycle resume state so decorative fluid animations pause when backgrounded
- * (zero idle GPU / battery drain).
+ * Allows hiding decorative GPU/CPU animations on screens obscured by an opaque overlay (e.g. Splash).
+ */
+val LocalDecorativeAnimationsEnabled = compositionLocalOf { true }
+
+/**
+ * Observes app lifecycle resume state, system Power Saver mode, and Animator Duration Scale
+ * so decorative fluid animations automatically pause when backgrounded, obscured, or saving battery.
  */
 @Composable
 fun rememberIsAppResumed(): Boolean {
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val parentEnabled = LocalDecorativeAnimationsEnabled.current
     var resumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    DisposableEffect(lifecycleOwner) {
+    var powerSave by remember {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        mutableStateOf(pm?.isPowerSaveMode == true)
+    }
+    val animatorEnabled = remember(resumed) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> resumed = true
+                Lifecycle.Event.ON_RESUME -> {
+                    resumed = true
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    powerSave = pm?.isPowerSaveMode == true
+                }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> resumed = false
                 else -> Unit
             }
         }
+        val powerReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                powerSave = pm?.isPowerSaveMode == true
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        try {
+            ContextCompat.registerReceiver(
+                context,
+                powerReceiver,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        } catch (_: Exception) {
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            try {
+                context.unregisterReceiver(powerReceiver)
+            } catch (_: Exception) {
+            }
+        }
     }
-    return resumed
+    return parentEnabled && resumed && !powerSave && animatorEnabled
 }
 
 /**
@@ -138,24 +200,6 @@ fun LiquidBrandText(
     forceBrightGradient: Boolean = false,
 ) {
     val isDark = forceBrightGradient || GalaxyTheme.colors.isDark
-    val isResumed = rememberIsAppResumed()
-
-    val shift = if (isResumed) {
-        val infinite = rememberInfiniteTransition(label = "liquid_text_flow")
-        val value by infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 6500, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "liquid_text_shift",
-        )
-        value
-    } else {
-        0.15f
-    }
-
     val stops = remember(isDark) {
         if (isDark) {
             listOf(
@@ -163,7 +207,6 @@ fun LiquidBrandText(
                 Color(0xFF818CF8),
                 Color(0xFFF472B6),
                 Color(0xFFFB923C),
-                Color(0xFF38BDF8),
             )
         } else {
             listOf(
@@ -171,31 +214,30 @@ fun LiquidBrandText(
                 Color(0xFF4F46E5),
                 Color(0xFFDB2777),
                 Color(0xFFEA580C),
-                Color(0xFF0284C7),
             )
         }
     }
 
-    val spanPx = 560f
-    val offsetPx = shift * spanPx
-    val brush = Brush.linearGradient(
-        colors = stops,
-        start = Offset(offsetPx, 0f),
-        end = Offset(offsetPx + spanPx, 72f),
-        tileMode = TileMode.Repeated,
-    )
+    // Static GPU-cached gradient brush: zero per-frame text relayout or CPU recomposition drain
+    val staticStyle = remember(isDark, fontSize, fontWeight, letterSpacing, fontFamily) {
+        TextStyle(
+            brush = Brush.linearGradient(
+                colors = stops,
+                start = Offset(0f, 0f),
+                end = Offset(420f, 36f),
+            ),
+            fontFamily = fontFamily,
+            fontWeight = fontWeight,
+            fontSize = fontSize,
+            letterSpacing = letterSpacing,
+        )
+    }
 
     Text(
         text = text,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        style = TextStyle(
-            brush = brush,
-            fontFamily = fontFamily,
-            fontWeight = fontWeight,
-            fontSize = fontSize,
-            letterSpacing = letterSpacing,
-        ),
+        style = staticStyle,
         modifier = modifier,
     )
 }
@@ -211,21 +253,20 @@ fun GalaxyRocketBadge(
     iconSize: Dp = 24.dp,
     cornerRadius: Dp = 11.dp,
 ) {
-    val isResumed = rememberIsAppResumed()
-    val phase = if (isResumed) {
+    val shouldAnimate = rememberIsAppResumed()
+    val phaseState: State<Float> = if (shouldAnimate) {
         val infinite = rememberInfiniteTransition(label = "badge_fluid")
-        val value by infinite.animateFloat(
+        infinite.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 7500, easing = LinearEasing),
+                animation = tween(durationMillis = 11000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "badge_phase",
         )
-        value
     } else {
-        0.6f
+        remember { mutableStateOf(0.6f) }
     }
 
     val shape = RoundedCornerShape(cornerRadius)
@@ -240,12 +281,16 @@ fun GalaxyRocketBadge(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        // Dark glass base + 3 swirling colored fluid blobs + glossy top dome reflection
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Cached static dark dome + specular highlight; fluid phase read strictly inside draw phase (no recomposition)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha },
+        ) {
             val w = size.width
             val h = size.height
+            val phase = phaseState.value
 
-            // Deep dark glass radial base
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(Color(0xFF1E293B), Color(0xFF090D18)),
@@ -254,52 +299,34 @@ fun GalaxyRocketBadge(
                 ),
             )
 
-            // Blob 1: Cyan -> Blue swirl
+            // Blob 1: Cyan -> Blue swirl (SrcOver alpha avoids BlendMode.Screen framebuffer readback stalls)
             val b1 = Offset(
-                x = w * (0.28f + 0.26f * cos(phase)),
-                y = h * (0.28f + 0.22f * sin(phase)),
+                x = w * (0.28f + 0.24f * cos(phase)),
+                y = h * (0.28f + 0.20f * sin(phase)),
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xEE22D3EE), Color(0xAA3B82F6), Color.Transparent),
+                    colors = listOf(Color(0xC022D3EE), Color(0x663B82F6), Color.Transparent),
                     center = b1,
                     radius = w * 0.62f,
                 ),
                 center = b1,
                 radius = w * 0.62f,
-                blendMode = BlendMode.Screen,
             )
 
             // Blob 2: Rose -> Purple counter-swirl
             val b2 = Offset(
-                x = w * (0.72f + 0.24f * cos(-phase * 0.85f + 1.2f)),
-                y = h * (0.72f + 0.24f * sin(-phase * 0.85f + 1.2f)),
+                x = w * (0.72f + 0.22f * cos(-phase * 0.85f + 1.2f)),
+                y = h * (0.72f + 0.22f * sin(-phase * 0.85f + 1.2f)),
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xEEF43F5E), Color(0xAAA855F7), Color.Transparent),
+                    colors = listOf(Color(0xB8F43F5E), Color(0x66A855F7), Color.Transparent),
                     center = b2,
                     radius = w * 0.62f,
                 ),
                 center = b2,
                 radius = w * 0.62f,
-                blendMode = BlendMode.Screen,
-            )
-
-            // Blob 3: Amber -> Rose glow
-            val b3 = Offset(
-                x = w * (0.50f + 0.18f * sin(phase * 1.15f)),
-                y = h * (0.48f + 0.22f * cos(phase * 1.15f)),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xA6FBBF24), Color(0x88FB7185), Color.Transparent),
-                    center = b3,
-                    radius = w * 0.48f,
-                ),
-                center = b3,
-                radius = w * 0.48f,
-                blendMode = BlendMode.Screen,
             )
 
             // Crisp 45°-rotated vector rocket emblem inside
@@ -313,7 +340,7 @@ fun GalaxyRocketBadge(
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.48f),
+                        Color.White.copy(alpha = 0.44f),
                         Color.White.copy(alpha = 0.08f),
                         Color.Transparent,
                     ),
@@ -429,6 +456,8 @@ fun LiquidGlassPowerOrb(
     statusLabel: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isOfflineNet: Boolean = false,
+    shakeTrigger: Int = 0,
 ) {
     val isResumed = rememberIsAppResumed()
     val interactionSource = remember { MutableInteractionSource() }
@@ -439,96 +468,126 @@ fun LiquidGlassPowerOrb(
         label = "orb_press_scale",
     )
 
+    val shakeOffsetDp = remember { Animatable(0f) }
+    LaunchedEffect(shakeTrigger) {
+        if (shakeTrigger > 0) {
+            shakeOffsetDp.snapTo(0f)
+            shakeOffsetDp.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 360
+                    -6f at 60
+                    6f at 120
+                    -5f at 180
+                    4f at 240
+                    -2f at 300
+                    0f at 360
+                },
+            )
+        }
+    }
+
     val isConnected = vpnState == VpnConnectionState.CONNECTED
     val isConnecting = vpnState == VpnConnectionState.CONNECTING
+    val blockedOffline = isOfflineNet && vpnState == VpnConnectionState.DISCONNECTED
 
     // Smoothly transition fluid palette between states
     val blob1Inner by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0xFF34D399)
-            VpnConnectionState.CONNECTING -> Color(0xFFFDE047)
-            VpnConnectionState.DISCONNECTED -> Color(0xFF38BDF8)
+        targetValue = when {
+            blockedOffline -> Color(0xFFFB923C)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xFF34D399)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xFFFDE047)
+            else -> Color(0xFF38BDF8)
         },
         animationSpec = tween(480),
         label = "blob1_inner",
     )
     val blob1Mid by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0xFF059669)
-            VpnConnectionState.CONNECTING -> Color(0xFFF97316)
-            VpnConnectionState.DISCONNECTED -> Color(0xFF2563EB)
+        targetValue = when {
+            blockedOffline -> Color(0xFF64748B)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xFF059669)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xFFF97316)
+            else -> Color(0xFF2563EB)
         },
         animationSpec = tween(480),
         label = "blob1_mid",
     )
 
     val blob2Inner by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0xFF22D3EE)
-            VpnConnectionState.CONNECTING -> Color(0xFFFB7185)
-            VpnConnectionState.DISCONNECTED -> Color(0xFFF43F5E)
+        targetValue = when {
+            blockedOffline -> Color(0xFFF59E0B)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xFF22D3EE)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xFFFB7185)
+            else -> Color(0xFFF43F5E)
         },
         animationSpec = tween(480),
         label = "blob2_inner",
     )
     val blob2Mid by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0xFF0284C7)
-            VpnConnectionState.CONNECTING -> Color(0xFFF59E0B)
-            VpnConnectionState.DISCONNECTED -> Color(0xFF9333EA)
+        targetValue = when {
+            blockedOffline -> Color(0xFF475569)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xFF0284C7)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xFFF59E0B)
+            else -> Color(0xFF9333EA)
         },
         animationSpec = tween(480),
         label = "blob2_mid",
     )
 
     val blob3Inner by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0xFFA3E635)
-            VpnConnectionState.CONNECTING -> Color(0xFF38BDF8)
-            VpnConnectionState.DISCONNECTED -> Color(0xFF22D3EE)
+        targetValue = when {
+            blockedOffline -> Color(0xFF94A3B8)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xFFA3E635)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xFF38BDF8)
+            else -> Color(0xFF22D3EE)
         },
         animationSpec = tween(480),
         label = "blob3_inner",
     )
     val blob3Mid by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0xFF10B981)
-            VpnConnectionState.CONNECTING -> Color(0xFFF59E0B)
-            VpnConnectionState.DISCONNECTED -> Color(0xFF6366F1)
+        targetValue = when {
+            blockedOffline -> Color(0xFF334155)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xFF10B981)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xFFF59E0B)
+            else -> Color(0xFF6366F1)
         },
         animationSpec = tween(480),
         label = "blob3_mid",
     )
 
     val rimColor by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0x9E34D399)
-            VpnConnectionState.CONNECTING -> Color(0x8CFBBF24)
-            VpnConnectionState.DISCONNECTED -> Color(0x47FFFFFF)
+        targetValue = when {
+            blockedOffline -> Color(0x7AFB923C)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0x9E34D399)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0x8CFBBF24)
+            else -> Color(0x47FFFFFF)
         },
         animationSpec = tween(400),
         label = "orb_rim",
     )
 
     val outerGlowColor by animateColorAsState(
-        targetValue = when (vpnState) {
-            VpnConnectionState.CONNECTED -> Color(0x6610B981)
-            VpnConnectionState.CONNECTING -> Color(0x55F59E0B)
-            VpnConnectionState.DISCONNECTED -> Color(0x3D38BDF8)
+        targetValue = when {
+            blockedOffline -> Color(0x3DFB923C)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0x6610B981)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0x55F59E0B)
+            else -> Color(0x3D38BDF8)
         },
         animationSpec = tween(400),
         label = "orb_glow",
     )
 
-    val orbitDuration = when (vpnState) {
-        VpnConnectionState.CONNECTING -> 3400
-        VpnConnectionState.CONNECTED -> 5800
-        VpnConnectionState.DISCONNECTED -> 7800
+    val orbitDuration = when {
+        blockedOffline -> 16000
+        vpnState == VpnConnectionState.CONNECTING -> 4200
+        vpnState == VpnConnectionState.CONNECTED -> 8500
+        else -> 11500
     }
 
-    val orbitPhase = if (isResumed) {
+    // Read animated phase only inside draw/graphicsLayer blocks to avoid per-frame recomposition
+    val orbitPhaseState: State<Float> = if (isResumed) {
         val infinite = rememberInfiniteTransition(label = "orb_fluid_orbit")
-        val value by infinite.animateFloat(
+        infinite.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -537,45 +596,55 @@ fun LiquidGlassPowerOrb(
             ),
             label = "orb_orbit_phase",
         )
-        value
     } else {
-        0.5f
+        remember { mutableStateOf(0.5f) }
     }
 
     Box(
-        modifier = modifier.size(144.dp),
+        modifier = modifier
+            .size(144.dp)
+            .graphicsLayer { translationX = shakeOffsetDp.value.dp.toPx() },
         contentAlignment = Alignment.Center,
     ) {
-        // Ambient radial aura behind orb
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(outerGlowColor, Color.Transparent),
-                    center = center,
-                    radius = size.minDimension * 0.52f,
-                ),
-                center = center,
-                radius = size.minDimension * 0.52f,
-            )
-        }
+        // Ambient radial aura behind orb (cached static brush per color state)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val centerOffset = Offset(size.width / 2f, size.height / 2f)
+                    val radius = size.minDimension * 0.52f
+                    val glowBrush = Brush.radialGradient(
+                        colors = listOf(outerGlowColor, Color.Transparent),
+                        center = centerOffset,
+                        radius = radius,
+                    )
+                    onDrawBehind {
+                        drawCircle(
+                            brush = glowBrush,
+                            center = centerOffset,
+                            radius = radius,
+                        )
+                    }
+                },
+        )
 
-        // Expanding emerald pulse ring when connected
+        // Expanding emerald pulse ring when connected (uses GPU graphicsLayer, zero recomposition)
         if (isConnected && isResumed) {
             val pulseInfinite = rememberInfiniteTransition(label = "orb_connected_pulse")
-            val pulseScale by pulseInfinite.animateFloat(
+            val pulseScaleState = pulseInfinite.animateFloat(
                 initialValue = 0.90f,
                 targetValue = 1.38f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(2000, easing = FastOutSlowInEasing),
+                    animation = tween(2400, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Restart,
                 ),
                 label = "orb_pulse_scale",
             )
-            val pulseAlpha by pulseInfinite.animateFloat(
-                initialValue = 0.55f,
+            val pulseAlphaState = pulseInfinite.animateFloat(
+                initialValue = 0.50f,
                 targetValue = 0f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(2000, easing = FastOutSlowInEasing),
+                    animation = tween(2400, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Restart,
                 ),
                 label = "orb_pulse_alpha",
@@ -583,8 +652,12 @@ fun LiquidGlassPowerOrb(
             Box(
                 modifier = Modifier
                     .size(112.dp)
-                    .scale(pulseScale)
-                    .alpha(pulseAlpha)
+                    .graphicsLayer {
+                        val s = pulseScaleState.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = pulseAlphaState.value
+                    }
                     .clip(CircleShape)
                     .background(GalaxyEmeraldLight.copy(alpha = 0.24f)),
             )
@@ -594,7 +667,10 @@ fun LiquidGlassPowerOrb(
         Box(
             modifier = Modifier
                 .size(112.dp)
-                .scale(pressScale)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
                 .testTag("vpn_power_button")
                 .clip(CircleShape)
                 .border(width = 1.5.dp, color = rimColor, shape = CircleShape)
@@ -605,11 +681,12 @@ fun LiquidGlassPowerOrb(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Swirling colored fluid layers + crystal dome specular highlights
+            // Swirling colored fluid layers (GPU-friendly SrcOver gradients, zero BlendMode.Screen stall)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 val r = size.minDimension / 2f
+                val orbitPhase = orbitPhaseState.value
 
                 // Deep cosmic glass dome base
                 drawCircle(
@@ -622,18 +699,22 @@ fun LiquidGlassPowerOrb(
                     center = center,
                 )
 
-                val blobAlpha = if (isConnected || isConnecting) 0.92f else 0.78f
+                val blobAlpha = when {
+                    blockedOffline -> 0.36f
+                    isConnected || isConnecting -> 0.80f
+                    else -> 0.68f
+                }
 
                 // Swirling Fluid Blob 1
                 val c1 = Offset(
-                    x = w * (0.34f + 0.28f * cos(orbitPhase)),
-                    y = h * (0.34f + 0.24f * sin(orbitPhase)),
+                    x = w * (0.34f + 0.26f * cos(orbitPhase)),
+                    y = h * (0.34f + 0.22f * sin(orbitPhase)),
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             blob1Inner.copy(alpha = blobAlpha),
-                            blob1Mid.copy(alpha = blobAlpha * 0.72f),
+                            blob1Mid.copy(alpha = blobAlpha * 0.62f),
                             Color.Transparent,
                         ),
                         center = c1,
@@ -641,19 +722,18 @@ fun LiquidGlassPowerOrb(
                     ),
                     center = c1,
                     radius = w * 0.56f,
-                    blendMode = BlendMode.Screen,
                 )
 
                 // Swirling Fluid Blob 2 (counter-orbit)
                 val c2 = Offset(
-                    x = w * (0.68f + 0.26f * cos(-orbitPhase * 0.88f + 1.1f)),
-                    y = h * (0.66f + 0.26f * sin(-orbitPhase * 0.88f + 1.1f)),
+                    x = w * (0.68f + 0.24f * cos(-orbitPhase * 0.88f + 1.1f)),
+                    y = h * (0.66f + 0.24f * sin(-orbitPhase * 0.88f + 1.1f)),
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            blob2Inner.copy(alpha = blobAlpha * 0.96f),
-                            blob2Mid.copy(alpha = blobAlpha * 0.68f),
+                            blob2Inner.copy(alpha = blobAlpha * 0.90f),
+                            blob2Mid.copy(alpha = blobAlpha * 0.58f),
                             Color.Transparent,
                         ),
                         center = c2,
@@ -661,35 +741,33 @@ fun LiquidGlassPowerOrb(
                     ),
                     center = c2,
                     radius = w * 0.54f,
-                    blendMode = BlendMode.Screen,
                 )
 
-                // Swirling Fluid Blob 3 (center pulse drift)
+                // Swirling Fluid Blob 3 (soft accent drift)
                 val c3 = Offset(
-                    x = w * (0.50f + 0.16f * sin(orbitPhase * 1.2f)),
-                    y = h * (0.50f + 0.20f * cos(orbitPhase * 1.2f)),
+                    x = w * (0.50f + 0.14f * sin(orbitPhase * 1.2f)),
+                    y = h * (0.50f + 0.18f * cos(orbitPhase * 1.2f)),
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            blob3Inner.copy(alpha = blobAlpha * 0.75f),
-                            blob3Mid.copy(alpha = blobAlpha * 0.55f),
+                            blob3Inner.copy(alpha = blobAlpha * 0.60f),
+                            blob3Mid.copy(alpha = blobAlpha * 0.40f),
                             Color.Transparent,
                         ),
                         center = c3,
-                        radius = w * 0.44f,
+                        radius = w * 0.42f,
                     ),
                     center = c3,
-                    radius = w * 0.44f,
-                    blendMode = BlendMode.Screen,
+                    radius = w * 0.42f,
                 )
 
                 // Top glossy crystal dome specular reflection (::after)
                 drawOval(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.52f),
-                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = 0.48f),
+                            Color.White.copy(alpha = 0.10f),
                             Color.Transparent,
                         ),
                         startY = 4.dp.toPx(),
@@ -703,7 +781,7 @@ fun LiquidGlassPowerOrb(
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.26f),
+                            Color.White.copy(alpha = 0.22f),
                             Color.Transparent,
                         ),
                         center = Offset(w * 0.5f, h * 0.86f),
@@ -878,6 +956,40 @@ fun UnifiedServerRow(
                         maxLines = 1,
                     )
                 }
+                val geo = server.geo
+                if (geo != null) {
+                    val flag = GeoIpResolver.countryCodeToFlag(geo.countryCode)
+                    val place = geo.city.ifBlank { geo.countryCode }.ifBlank { geo.country }
+                    if (flag.isNotEmpty() || place.isNotEmpty()) {
+                        Text(
+                            text = "·",
+                            fontSize = 11.sp,
+                            color = colors.textSecondary.copy(alpha = 0.45f),
+                        )
+                        Text(
+                            text = listOf(flag, place).filter { it.isNotEmpty() }.joinToString(" "),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (geo.isCdn) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = GalaxyAmber.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = "CDN",
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = colors.accentAmber,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -925,11 +1037,16 @@ fun GalaxyCompactTextField(
     cornerRadius: Dp = 12.dp,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    isError: Boolean = false,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val colors = GalaxyTheme.colors
     var focused by remember { mutableStateOf(false) }
-    val borderColor = if (focused) GalaxyBlue.copy(alpha = 0.65f) else colors.border
+    val borderColor = when {
+        isError -> GalaxyRose
+        focused -> GalaxyBlue.copy(alpha = 0.65f)
+        else -> colors.border
+    }
     val resolvedStyle = textStyle.copy(color = colors.textPrimary)
 
     Surface(

@@ -50,6 +50,8 @@ object VpnIpc {
     const val EXTRA_DURATION_SEC = "duration_sec"
     const val EXTRA_DOWN_BPS = "down_bps"
     const val EXTRA_UP_BPS = "up_bps"
+    const val EXTRA_TOTAL_DOWN_BYTES = "total_down_bytes"
+    const val EXTRA_TOTAL_UP_BYTES = "total_up_bytes"
     const val EXTRA_ERROR = "error"
 
     // Log event extras
@@ -125,5 +127,15 @@ fun formatSpeed(bytesPerSec: Long): String {
         b >= 1024.0 -> String.format(Locale.US, "%.1f KB/s", b / 1024.0)
         b > 0.0 -> String.format(Locale.US, "%.1f KB/s", b / 1024.0)
         else -> "0.0 KB/s"
+    }
+}
+
+fun formatBytes(bytes: Long): String {
+    val b = bytes.coerceAtLeast(0L).toDouble()
+    return when {
+        b >= 1_073_741_824.0 -> String.format(Locale.US, "%.2f GB", b / 1_073_741_824.0)
+        b >= 1_048_576.0 -> String.format(Locale.US, "%.2f MB", b / 1_048_576.0)
+        b >= 1024.0 -> String.format(Locale.US, "%.1f KB", b / 1024.0)
+        else -> "${b.toLong()} B"
     }
 }

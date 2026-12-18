@@ -29,12 +29,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -53,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,7 +65,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.GeoIpResolver
 import com.example.i18n.GalaxyCopy
+import com.example.model.ExitIpState
 import com.example.model.ServerNode
 import com.example.model.UpdateTone
 import com.example.model.VpnConnectionState
@@ -72,8 +77,10 @@ import com.example.ui.components.UnifiedServerRow
 import com.example.ui.theme.FiraCodeFontFamily
 import com.example.ui.theme.GalaxyBlue
 import com.example.ui.theme.GalaxyBlueDeep
+import com.example.ui.theme.GalaxyEmerald
 import com.example.ui.theme.GalaxyTheme
 import com.example.viewmodel.GalaxyUiState
+import com.example.vpn.formatBytes
 
 @Composable
 fun ServersScreen(
@@ -83,6 +90,9 @@ fun ServersScreen(
     onDismissVpnError: () -> Unit,
     onManualUpdate: () -> Unit,
     onRetryInternet: () -> Unit,
+    onRefreshExitIp: () -> Unit,
+    onSelectFastest: () -> Unit,
+    onToggleSortByPing: () -> Unit,
     onToggleServerList: () -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectServer: (ServerNode) -> Unit,
@@ -150,6 +160,7 @@ fun ServersScreen(
                 state = state,
                 copy = copy,
                 onPowerClick = onPowerClick,
+                onRefreshExitIp = onRefreshExitIp,
             )
         }
 
@@ -213,6 +224,8 @@ fun ServersScreen(
                 onToggleExpand = onToggleServerList,
                 onSearchChange = onSearchChange,
                 onManualUpdate = onManualUpdate,
+                onSelectFastest = onSelectFastest,
+                onToggleSortByPing = onToggleSortByPing,
                 onSelectServer = onSelectServer,
                 onPingServer = onPingServer,
             )
@@ -229,21 +242,35 @@ private fun VpnConnectionHudCard(
     state: GalaxyUiState,
     copy: GalaxyCopy,
     onPowerClick: () -> Unit,
+    onRefreshExitIp: () -> Unit,
 ) {
     val colors = GalaxyTheme.colors
     val isConnected = state.vpnState == VpnConnectionState.CONNECTED
+    val isOfflineBlocked = !state.isOnline && state.vpnState == VpnConnectionState.DISCONNECTED
 
-    val statusLabel = when (state.vpnState) {
-        VpnConnectionState.CONNECTED -> copy.statusConnected
-        VpnConnectionState.CONNECTING -> copy.statusConnecting
-        VpnConnectionState.DISCONNECTED -> copy.statusOffline
+    val statusLabel = when {
+        isOfflineBlocked -> copy.statusNoInternet
+        state.vpnState == VpnConnectionState.CONNECTED -> copy.statusConnected
+        state.vpnState == VpnConnectionState.CONNECTING -> copy.statusConnecting
+        else -> copy.statusOffline
     }
 
     val active = state.activeServer
-    val activeDesc = when {
-        active == null -> copy.tapUpdateToFetch
-        active.pingMs > 0 -> "${active.protocol.uppercase()} · ${active.pingMs} ms"
-        else -> active.protocol.uppercase()
+    val activeDesc = if (active == null) {
+        copy.tapUpdateToFetch
+    } else {
+        buildList {
+            add(active.protocol.uppercase())
+            active.geo?.let { geo ->
+                val flag = GeoIpResolver.countryCodeToFlag(geo.countryCode)
+                val place = geo.city.ifBlank { geo.countryCode }.ifBlank { geo.country }
+                if (flag.isNotEmpty() || place.isNotEmpty()) {
+                    val cdnSuffix = if (geo.isCdn) " (CDN)" else ""
+                    add("${listOf(flag, place).filter { it.isNotEmpty() }.joinToString(" ")}$cdnSuffix")
+                }
+            }
+            if (active.pingMs > 0) add("${active.pingMs} ms")
+        }.joinToString(" · ")
     }
 
     Surface(
@@ -273,6 +300,8 @@ private fun VpnConnectionHudCard(
             LiquidGlassPowerOrb(
                 vpnState = state.vpnState,
                 statusLabel = statusLabel,
+                isOfflineNet = isOfflineBlocked,
+                shakeTrigger = state.orbShakeTrigger,
                 onClick = onPowerClick,
             )
 
@@ -307,7 +336,86 @@ private fun VpnConnectionHudCard(
                 textAlign = TextAlign.Center,
             )
 
-            // Compact 3-Column Live Telemetry Strip (shown cleanly when connected, matching HTML)
+            // Offline / No-Server temporary hint under server description
+            val hintText = state.orbHintMessage ?: if (isOfflineBlocked) copy.noInternetHint else null
+            AnimatedVisibility(visible = !hintText.isNullOrBlank()) {
+                Text(
+                    text = hintText.orEmpty(),
+                    color = colors.accentOrange,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp, start = 8.dp, end = 8.dp),
+                )
+            }
+
+            // Real Exit IP Verification Bar (visible when connected)
+            AnimatedVisibility(
+                visible = isConnected,
+                enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(160)) + shrinkVertically(tween(180)),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = GalaxyEmerald.copy(alpha = if (colors.isDark) 0.10f else 0.08f),
+                    border = BorderStroke(1.dp, GalaxyEmerald.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .padding(top = 10.dp)
+                        .testTag("exit_ip_bar"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val exitLabel = when (val exit = state.exitIpState) {
+                            ExitIpState.Checking -> copy.checkingExitIp
+                            is ExitIpState.Verified -> {
+                                val placePrefix = listOf(exit.info.flag, exit.info.place)
+                                    .filter { it.isNotEmpty() }
+                                    .joinToString(" ")
+                                if (placePrefix.isNotEmpty()) "$placePrefix · ${exit.info.ip}" else exit.info.ip
+                            }
+                            ExitIpState.Unavailable -> copy.exitIpUnavailable
+                            ExitIpState.Idle -> copy.checkingExitIp
+                        }
+                        Text(
+                            text = exitLabel,
+                            color = colors.accentEmerald,
+                            fontFamily = if (state.exitIpState is ExitIpState.Verified) FiraCodeFontFamily else MaterialTheme.typography.bodySmall.fontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(
+                                    enabled = state.exitIpState != ExitIpState.Checking,
+                                    onClick = onRefreshExitIp,
+                                )
+                                .testTag("refresh_exit_ip_button"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (state.exitIpState == ExitIpState.Checking) {
+                                SpinningRefreshIcon(tint = colors.accentEmerald)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = copy.refreshExitIpDesc,
+                                    tint = colors.accentEmerald,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact 3-Column Live Telemetry Strip + Session Data Usage Row
             AnimatedVisibility(
                 visible = isConnected,
                 enter = fadeIn(tween(220)) + expandVertically(tween(240)),
@@ -318,37 +426,75 @@ private fun VpnConnectionHudCard(
                     color = if (colors.isDark) Color.White.copy(alpha = 0.03f) else Color(0xFFFAFAF9),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 16.dp)
+                        .padding(top = 14.dp)
                         .testTag("vpn_telemetry_bar"),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 11.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TelemetryMetricColumn(
-                            icon = null,
-                            label = copy.duration,
-                            value = state.sessionDuration,
-                            accentColor = colors.textSecondary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TelemetryMetricColumn(
-                            icon = Icons.Rounded.ArrowDownward,
-                            label = copy.downLinkLabel,
-                            value = state.downSpeed,
-                            accentColor = colors.accentEmerald,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TelemetryMetricColumn(
-                            icon = Icons.Rounded.ArrowUpward,
-                            label = copy.upLinkLabel,
-                            value = state.upSpeed,
-                            accentColor = colors.accentIndigo,
-                            modifier = Modifier.weight(1f),
-                        )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TelemetryMetricColumn(
+                                icon = null,
+                                label = copy.duration,
+                                value = state.sessionDuration,
+                                accentColor = colors.textSecondary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TelemetryMetricColumn(
+                                icon = Icons.Rounded.ArrowDownward,
+                                label = copy.downLinkLabel,
+                                value = state.downSpeed,
+                                accentColor = colors.accentEmerald,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TelemetryMetricColumn(
+                                icon = Icons.Rounded.ArrowUpward,
+                                label = copy.upLinkLabel,
+                                value = state.upSpeed,
+                                accentColor = colors.accentIndigo,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        HorizontalDivider(color = colors.border.copy(alpha = 0.65f))
+                        val totalBytes = state.sessionDlBytes + state.sessionUlBytes
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = copy.sessionDataLabel,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textSecondary,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = formatBytes(totalBytes),
+                                    fontFamily = FiraCodeFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                )
+                                Text(
+                                    text = "(↓ ${formatBytes(state.sessionDlBytes)} · ↑ ${formatBytes(state.sessionUlBytes)})",
+                                    fontFamily = FiraCodeFontFamily,
+                                    fontSize = 9.5.sp,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -364,6 +510,8 @@ private fun UnifiedServerListCard(
     onToggleExpand: () -> Unit,
     onSearchChange: (String) -> Unit,
     onManualUpdate: () -> Unit,
+    onSelectFastest: () -> Unit,
+    onToggleSortByPing: () -> Unit,
     onSelectServer: (ServerNode) -> Unit,
     onPingServer: (ServerNode) -> Unit,
 ) {
@@ -458,8 +606,8 @@ private fun UnifiedServerListCard(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = colors.border.copy(alpha = 0.7f))
 
-                    // Inner Search + Blue Update Toolbar
-                    Row(
+                    // Inner Search + Blue Update Toolbar + Fastest / Sort Row
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
@@ -467,59 +615,144 @@ private fun UnifiedServerListCard(
                                 else Color(0x80FAFAF9),
                             )
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        GalaxyCompactTextField(
-                            value = state.serverSearchQuery,
-                            onValueChange = onSearchChange,
-                            placeholder = copy.searchServersPlaceholder,
-                            containerColor = colors.bgSecondary,
-                            cornerRadius = 11.dp,
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Filled.Search,
-                                    contentDescription = null,
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("server_search_input"),
-                        )
-
-                        // Blue Update Button matching HTML `bg-blue-600 text-white`
-                        Surface(
-                            shape = RoundedCornerShape(11.dp),
-                            color = GalaxyBlueDeep,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(11.dp))
-                                .clickable(enabled = !state.isUpdatingServers, onClick = onManualUpdate)
-                                .testTag("manual_server_update_button"),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                if (state.isUpdatingServers) {
-                                    SpinningRefreshIcon(tint = Color.White)
-                                } else {
+                            GalaxyCompactTextField(
+                                value = state.serverSearchQuery,
+                                onValueChange = onSearchChange,
+                                placeholder = copy.searchServersPlaceholder,
+                                containerColor = colors.bgSecondary,
+                                cornerRadius = 11.dp,
+                                leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Filled.Refresh,
-                                        contentDescription = stringResource(R.string.cd_refresh_servers),
-                                        tint = Color.White,
+                                        imageVector = Icons.Filled.Search,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary,
                                         modifier = Modifier.size(15.dp),
                                     )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("server_search_input"),
+                            )
+
+                            // Blue Update Button matching HTML `bg-blue-600 text-white`
+                            Surface(
+                                shape = RoundedCornerShape(11.dp),
+                                color = GalaxyBlueDeep,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .clickable(enabled = !state.isUpdatingServers, onClick = onManualUpdate)
+                                    .testTag("manual_server_update_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    if (state.isUpdatingServers) {
+                                        SpinningRefreshIcon(tint = Color.White)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.Refresh,
+                                            contentDescription = stringResource(R.string.cd_refresh_servers),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = if (state.isUpdatingServers) copy.updatingBtn else copy.updateBtn,
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
                                 }
-                                Text(
-                                    text = if (state.isUpdatingServers) copy.updatingBtn else copy.updateBtn,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                )
+                            }
+                        }
+
+                        // Fastest Server & Sort by Ping Row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = GalaxyEmerald.copy(alpha = if (colors.isDark) 0.12f else 0.09f),
+                                border = BorderStroke(1.dp, GalaxyEmerald.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onSelectFastest)
+                                    .testTag("fastest_server_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.5.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bolt,
+                                        contentDescription = null,
+                                        tint = colors.accentEmerald,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Text(
+                                        text = copy.fastestBtn,
+                                        color = colors.accentEmerald,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            val sortActive = state.sortServersByPing
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (sortActive) {
+                                    GalaxyBlue.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
+                                } else {
+                                    colors.bgSecondary
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (sortActive) GalaxyBlue.copy(alpha = 0.45f) else colors.border,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onToggleSortByPing)
+                                    .testTag("sort_ping_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.5.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SwapVert,
+                                        contentDescription = null,
+                                        tint = if (sortActive) colors.accentBlue else colors.textSecondary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Text(
+                                        text = if (sortActive) copy.sortByPing else copy.sortDefault,
+                                        color = if (sortActive) colors.accentBlue else colors.textPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -570,7 +803,7 @@ private fun UnifiedServerListCard(
 @Composable
 private fun SpinningRefreshIcon(tint: Color) {
     val infinite = rememberInfiniteTransition(label = "refresh_spin")
-    val angle by infinite.animateFloat(
+    val angleState = infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -585,7 +818,7 @@ private fun SpinningRefreshIcon(tint: Color) {
         tint = tint,
         modifier = Modifier
             .size(15.dp)
-            .rotate(angle),
+            .graphicsLayer { rotationZ = angleState.value },
     )
 }
 

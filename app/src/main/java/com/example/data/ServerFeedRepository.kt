@@ -17,7 +17,6 @@ import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.TimeUnit
 
 data class PingResult(
     val health: ServerHealth,
@@ -31,15 +30,8 @@ data class EndpointHostPort(
 
 class ServerFeedRepository(private val context: Context) {
 
-    private val startupClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .build()
-
-    private val manualClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(7, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .build()
+    private val startupClient: OkHttpClient get() = GalaxyHttpClient.startup
+    private val manualClient: OkHttpClient get() = GalaxyHttpClient.manual
 
     fun isNetworkConnected(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

@@ -10,6 +10,7 @@ import com.example.model.ConnectionMode
 import com.example.model.CoreSettings
 import com.example.model.DnsPreset
 import com.example.model.DomainStrategy
+import com.example.model.ServerGeoInfo
 import com.example.model.ServerNode
 import com.example.model.SplitTunnelMode
 import org.json.JSONArray
@@ -65,11 +66,17 @@ class GalaxyPreferences(context: Context) {
             }
         }
 
+        val rawRemoteDns = prefs.getString(KEY_REMOTE_DNS, DnsPreset.CLOUDFLARE.remoteDoh)
+            ?: DnsPreset.CLOUDFLARE.remoteDoh
+        val normalizedRemoteDns = DnsPreset.normalizeLegacyRemoteDoh(rawRemoteDns)
+        if (normalizedRemoteDns != rawRemoteDns) {
+            prefs.edit().putString(KEY_REMOTE_DNS, normalizedRemoteDns).apply()
+        }
+
         return CoreSettings(
             connectionMode = ConnectionMode.fromKey(prefs.getString(KEY_CONN_MODE, ConnectionMode.VPN.key)),
             bypassMode = BypassMode.fromKey(prefs.getString(KEY_BYPASS_MODE, BypassMode.GLOBAL.key)),
-            remoteDns = prefs.getString(KEY_REMOTE_DNS, DnsPreset.CLOUDFLARE.remoteDoh)
-                ?: DnsPreset.CLOUDFLARE.remoteDoh,
+            remoteDns = normalizedRemoteDns,
             directDns = prefs.getString(KEY_DIRECT_DNS, DnsPreset.CLOUDFLARE.directDns)
                 ?: DnsPreset.CLOUDFLARE.directDns,
             domainStrategy = DomainStrategy.fromKey(
@@ -119,6 +126,57 @@ class GalaxyPreferences(context: Context) {
 
     fun saveImportedConfigs(nodes: List<ServerNode>) {
         prefs.edit().putString(KEY_IMPORTED_CONFIGS, serializeServerList(nodes)).apply()
+    }
+
+    fun getGeoCache(): Map<String, ServerGeoInfo> {
+        val raw = prefs.getString(KEY_GEO_CACHE, null) ?: return emptyMap()
+        return try {
+            val root = JSONObject(raw)
+            val now = System.currentTimeMillis()
+            val ttl = 24L * 60L * 60L * 1000L
+            buildMap {
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val obj = root.optJSONObject(key) ?: continue
+                    val ts = obj.optLong("timestamp", 0L)
+                    if (ts > 0L && now - ts > ttl) continue
+                    put(
+                        key,
+                        ServerGeoInfo(
+                            ip = obj.optString("ip"),
+                            countryCode = obj.optString("countryCode"),
+                            country = obj.optString("country"),
+                            city = obj.optString("city"),
+                            org = obj.optString("org"),
+                            isCdn = obj.optBoolean("isCdn", false),
+                            timestamp = ts,
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveGeoCache(cache: Map<String, ServerGeoInfo>) {
+        val root = JSONObject()
+        cache.forEach { (key, info) ->
+            root.put(
+                key,
+                JSONObject().apply {
+                    put("ip", info.ip)
+                    put("countryCode", info.countryCode)
+                    put("country", info.country)
+                    put("city", info.city)
+                    put("org", info.org)
+                    put("isCdn", info.isCdn)
+                    put("timestamp", info.timestamp)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_GEO_CACHE, root.toString()).apply()
     }
 
     private fun serializeServerList(nodes: List<ServerNode>): String {
@@ -180,5 +238,6 @@ class GalaxyPreferences(context: Context) {
         private const val KEY_SPLIT_TUNNEL_MODE = "galaxy_split_tunnel_mode"
         private const val KEY_SELECTED_APPS = "galaxy_selected_apps"
         private const val KEY_VIBRATION = "galaxy_vibration_enabled"
+        private const val KEY_GEO_CACHE = "galaxy_geo_cache"
     }
 }

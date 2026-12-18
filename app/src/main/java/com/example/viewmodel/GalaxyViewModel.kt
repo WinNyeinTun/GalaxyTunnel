@@ -8,10 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.GalaxyPreferences
+import com.example.data.GeoIpResolver
 import com.example.data.ServerFeedRepository
 import com.example.model.AppDestination
 import com.example.model.AppFontSize
@@ -23,14 +25,17 @@ import com.example.model.BypassMode
 import com.example.model.ConnectionLogEntry
 import com.example.model.ConnectionMode
 import com.example.model.CoreSettings
+import com.example.model.DnsFeedbackMessage
 import com.example.model.DnsPreset
 import com.example.model.DomainStrategy
+import com.example.model.ExitIpState
 import com.example.model.ImportStatusMessage
 import com.example.model.InstalledAppInfo
 import com.example.model.LogCategory
 import com.example.model.LogFilter
 import com.example.model.LogLevel
 import com.example.model.ProtocolBuilderDraft
+import com.example.model.ServerGeoInfo
 import com.example.model.ServerHealth
 import com.example.model.ServerNode
 import com.example.model.SplashStepInfo
@@ -48,6 +53,7 @@ import com.example.vpn.VpnIpc
 import com.example.vpn.formatDuration
 import com.example.vpn.formatSpeed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -76,6 +82,11 @@ data class GalaxyUiState(
     val sessionDuration: String = "00:00:00",
     val downSpeed: String = "0.0 KB/s",
     val upSpeed: String = "0.0 KB/s",
+    val sessionDlBytes: Long = 0L,
+    val sessionUlBytes: Long = 0L,
+    val exitIpState: ExitIpState = ExitIpState.Idle,
+    val orbShakeTrigger: Int = 0,
+    val orbHintMessage: String? = null,
     val vpnErrorMessage: String? = null,
     val coreVersion: String = "Xray Core",
     val servers: List<ServerNode> = emptyList(),
@@ -83,6 +94,7 @@ data class GalaxyUiState(
     val activeServerIndex: Int = 0,
     val isServerListExpanded: Boolean = true,
     val serverSearchQuery: String = "",
+    val sortServersByPing: Boolean = false,
     val isUpdatingServers: Boolean = false,
     val serverUpdateStatus: String? = null,
     val serverUpdateTone: UpdateTone = UpdateTone.NORMAL,
@@ -90,8 +102,10 @@ data class GalaxyUiState(
     val importInputText: String = "",
     val importStatus: ImportStatusMessage? = null,
     val builderDraft: ProtocolBuilderDraft = ProtocolBuilderDraft(),
+    val builderExpandTrigger: Int = 0,
     // Settings & Split Tunnel state
     val coreSettings: CoreSettings = CoreSettings(),
+    val dnsFeedback: DnsFeedbackMessage? = null,
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingApps: Boolean = false,
     // Logs & UI feedback
@@ -105,12 +119,30 @@ data class GalaxyUiState(
     val filteredServers: List<ServerNode>
         get() {
             val q = serverSearchQuery.trim().lowercase()
-            if (q.isEmpty()) return servers
-            return servers.filter { node ->
-                node.name.lowercase().contains(q) ||
-                    node.protocol.lowercase().contains(q) ||
-                    node.location.lowercase().contains(q)
+            val matched = if (q.isEmpty()) {
+                servers
+            } else {
+                servers.filter { node ->
+                    node.name.lowercase().contains(q) ||
+                        node.protocol.lowercase().contains(q) ||
+                        node.location.lowercase().contains(q) ||
+                        node.geo?.country?.lowercase()?.contains(q) == true ||
+                        node.geo?.city?.lowercase()?.contains(q) == true ||
+                        node.geo?.countryCode?.lowercase()?.contains(q) == true
+                }
             }
+            if (!sortServersByPing) return matched
+            return matched.sortedWith(
+                compareBy<ServerNode> { node ->
+                    when {
+                        (node.health == ServerHealth.ONLINE || node.health == ServerHealth.SLOW) && node.pingMs > 0 -> 0
+                        node.health == ServerHealth.UNKNOWN || node.health == ServerHealth.CHECKING -> 1
+                        else -> 2
+                    }
+                }.thenBy { node ->
+                    if (node.pingMs > 0) node.pingMs else Int.MAX_VALUE
+                }
+            )
         }
 
     val filteredLogs: List<ConnectionLogEntry>
@@ -142,12 +174,19 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
 
     private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val shortTimeFormatter = SimpleDateFormat("HH:mm", Locale.US)
+    private var geoCache: MutableMap<String, ServerGeoInfo> = prefs.getGeoCache().toMutableMap()
+    private var geoJob: Job? = null
+    private var exitIpJob: Job? = null
+    private var orbHintJob: Job? = null
+    private var dnsFeedbackJob: Job? = null
+    private var exitIpRequestToken: Long = 0L
 
     private val vpnIpcReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null) return
             when (intent.action) {
                 VpnIpc.ACTION_STATE_UPDATE -> {
+                    val prevState = _uiState.value.vpnState
                     val stateName = intent.getStringExtra(VpnIpc.EXTRA_STATE)
                     val vpnState = runCatching {
                         VpnConnectionState.valueOf(stateName.orEmpty())
@@ -155,6 +194,8 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     val durationSec = intent.getLongExtra(VpnIpc.EXTRA_DURATION_SEC, 0L)
                     val downBps = intent.getLongExtra(VpnIpc.EXTRA_DOWN_BPS, 0L)
                     val upBps = intent.getLongExtra(VpnIpc.EXTRA_UP_BPS, 0L)
+                    val totalDl = intent.getLongExtra(VpnIpc.EXTRA_TOTAL_DOWN_BYTES, 0L)
+                    val totalUl = intent.getLongExtra(VpnIpc.EXTRA_TOTAL_UP_BYTES, 0L)
                     val err = intent.getStringExtra(VpnIpc.EXTRA_ERROR)
                     _uiState.update { s ->
                         s.copy(
@@ -162,8 +203,16 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                             sessionDuration = formatDuration(durationSec),
                             downSpeed = formatSpeed(downBps),
                             upSpeed = formatSpeed(upBps),
+                            sessionDlBytes = if (vpnState == VpnConnectionState.DISCONNECTED) 0L else totalDl,
+                            sessionUlBytes = if (vpnState == VpnConnectionState.DISCONNECTED) 0L else totalUl,
+                            exitIpState = if (vpnState == VpnConnectionState.DISCONNECTED) ExitIpState.Idle else s.exitIpState,
                             vpnErrorMessage = err ?: if (vpnState == VpnConnectionState.CONNECTED) null else s.vpnErrorMessage,
                         )
+                    }
+                    if (vpnState == VpnConnectionState.CONNECTED && prevState != VpnConnectionState.CONNECTED) {
+                        checkRealExitIp(initialDelayMs = 350L)
+                    } else if (vpnState == VpnConnectionState.DISCONNECTED && prevState != VpnConnectionState.DISCONNECTED) {
+                        cancelExitIpCheck()
                     }
                 }
 
@@ -302,7 +351,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             val effectiveRemote = fetchedNodes ?: prefs.getCachedRemoteServers()
-            val merged = effectiveRemote + customNodes
+            val merged = applyGeoCache(effectiveRemote + customNodes)
             val savedSelected = prefs.getSelectedConfig()
             val selectedIdx = merged.indexOfFirst { it.config == savedSelected }.takeIf { it >= 0 } ?: 0
 
@@ -462,6 +511,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
             if (syncSuccess && online) {
                 sweepServerHealth(skipIndex = checkedActiveIndex)
             }
+            if (online && _uiState.value.servers.isNotEmpty()) {
+                resolveAllServerLocations()
+            }
         }
     }
 
@@ -523,13 +575,130 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleSortByPing() {
+        triggerHaptic(HapticStyle.LIGHT_TAP)
+        _uiState.update { it.copy(sortServersByPing = !it.sortServersByPing) }
+    }
+
+    fun selectFastestServer() {
+        triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        val current = _uiState.value.servers
+        if (current.isEmpty()) {
+            notifyNoServerSelected()
+            return
+        }
+        val reachable = current
+            .mapIndexed { idx, node -> idx to node }
+            .filter { (_, node) ->
+                (node.health == ServerHealth.ONLINE || node.health == ServerHealth.SLOW) && node.pingMs > 0
+            }
+            .minByOrNull { (_, node) -> node.pingMs }
+
+        if (reachable == null) {
+            if (_uiState.value.isOnline) {
+                sweepServerHealth()
+            } else {
+                triggerOfflineBlockedFeedback()
+            }
+            return
+        }
+        val (idx, best) = reachable
+        val wasConnected = _uiState.value.vpnState == VpnConnectionState.CONNECTED
+        val sameServer = _uiState.value.activeServer?.id == best.id
+        prefs.setSelectedConfig(best.config)
+        _uiState.update { state ->
+            state.copy(
+                activeServerIndex = idx,
+                vpnErrorMessage = null,
+                serverUpdateTone = UpdateTone.SUCCESS,
+                serverUpdateStatus = if (state.language == AppLanguage.MY) {
+                    "အမြန်ဆုံးရွေးပြီး: ${best.name} (${best.pingMs} ms)"
+                } else {
+                    "Fastest selected: ${best.name} (${best.pingMs} ms)"
+                },
+            )
+        }
+        addLog(LogLevel.OK, LogCategory.NET, "Fastest server selected: ${best.name} (${best.pingMs} ms).")
+        if (wasConnected && !sameServer) {
+            GalaxyTunnelVpnService.start(
+                getApplication(),
+                best.name,
+                best.config,
+                _uiState.value.coreSettings,
+            )
+        }
+    }
+
+    fun checkRealExitIp(initialDelayMs: Long = 0L) {
+        val token = ++exitIpRequestToken
+        exitIpJob?.cancel()
+        exitIpJob = viewModelScope.launch {
+            _uiState.update { it.copy(exitIpState = ExitIpState.Checking) }
+            if (initialDelayMs > 0L) delay(initialDelayMs)
+            if (token != exitIpRequestToken || _uiState.value.vpnState != VpnConnectionState.CONNECTED) {
+                return@launch
+            }
+            val info = GeoIpResolver.fetchRealExitIp()
+            if (token != exitIpRequestToken || _uiState.value.vpnState != VpnConnectionState.CONNECTED) {
+                return@launch
+            }
+            if (info != null) {
+                _uiState.update { it.copy(exitIpState = ExitIpState.Verified(info)) }
+                val placeLabel = if (info.place.isNotEmpty()) " (${info.place})" else ""
+                addLog(LogLevel.OK, LogCategory.NET, "Exit IP verified: ${info.ip}$placeLabel")
+            } else {
+                _uiState.update { it.copy(exitIpState = ExitIpState.Unavailable) }
+                addLog(LogLevel.WARN, LogCategory.NET, "Exit IP lookup unavailable.")
+            }
+        }
+    }
+
+    private fun cancelExitIpCheck() {
+        exitIpRequestToken++
+        exitIpJob?.cancel()
+        exitIpJob = null
+        _uiState.update { it.copy(exitIpState = ExitIpState.Idle) }
+    }
+
+    fun triggerOfflineBlockedFeedback() {
+        triggerHaptic(HapticStyle.HEAVY_ACTION)
+        val msg = if (_uiState.value.language == AppLanguage.MY) {
+            "အင်တာနက် မချိတ်ဆက်ရသေးပါ။ Wi-Fi သို့မဟုတ် Mobile Data ဖွင့်ပါ။"
+        } else {
+            "Device is offline. Enable Wi-Fi or Mobile Data first."
+        }
+        showTemporaryOrbHint(msg)
+        addLog(LogLevel.WARN, LogCategory.NET, "Blocked VPN connect attempt while device is offline.")
+    }
+
+    private fun showTemporaryOrbHint(message: String) {
+        orbHintJob?.cancel()
+        _uiState.update {
+            it.copy(
+                orbShakeTrigger = it.orbShakeTrigger + 1,
+                orbHintMessage = message,
+            )
+        }
+        orbHintJob = viewModelScope.launch {
+            delay(2400L)
+            _uiState.update { it.copy(orbHintMessage = null) }
+        }
+    }
+
     fun startTunnelNow() {
+        val online = feedRepo.isNetworkConnected()
+        if (!online) {
+            _uiState.update { it.copy(isOnline = false) }
+            triggerOfflineBlockedFeedback()
+            return
+        }
+        _uiState.update { it.copy(isOnline = true) }
         val active = _uiState.value.activeServer
         if (active == null) {
             notifyNoServerSelected()
             return
         }
-        _uiState.update { it.copy(vpnErrorMessage = null) }
+        _uiState.update { it.copy(vpnErrorMessage = null, sessionDlBytes = 0L, sessionUlBytes = 0L) }
         GalaxyTunnelVpnService.start(
             getApplication(),
             active.name,
@@ -539,16 +708,18 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopTunnelNow() {
+        cancelExitIpCheck()
         _uiState.update { it.copy(vpnErrorMessage = null) }
         GalaxyTunnelVpnService.stop(getApplication())
     }
 
     fun notifyNoServerSelected() {
         val msg = if (_uiState.value.language == AppLanguage.MY) {
-            "ချိတ်ဆက်ရန် ဆာဗာတစ်ခုကို အရင်ရွေးချယ်ပါ။"
+            "ချိတ်ဆက်ရန် ဆာဗာတစ်ခု အရင်ရွေးချယ်ပါ။"
         } else {
             "Please select or import a server first."
         }
+        showTemporaryOrbHint(msg)
         _uiState.update { it.copy(snackbarMessage = msg) }
     }
 
@@ -607,7 +778,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 prefs.saveCachedRemoteServers(remoteNodes)
                 val customNodes = _uiState.value.importedConfigs
                 val currentConfig = _uiState.value.activeServer?.config ?: prefs.getSelectedConfig()
-                val merged = remoteNodes + customNodes
+                val merged = applyGeoCache(remoteNodes + customNodes)
                 val newIdx = merged.indexOfFirst { it.config == currentConfig }.takeIf { it >= 0 } ?: 0
                 val nowStr = shortTimeFormatter.format(Date())
 
@@ -631,6 +802,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     "Server feed synced (${remoteNodes.size} remote, ${customNodes.size} custom).",
                 )
                 sweepServerHealth()
+                resolveAllServerLocations()
             }.onFailure { err ->
                 _uiState.update { state ->
                     state.copy(
@@ -680,6 +852,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 LogCategory.NET,
                 if (reachable) "Connectivity verified (Online)." else "Connectivity check failed (Offline).",
             )
+            if (reachable) {
+                resolveAllServerLocations()
+            }
         }
     }
 
@@ -795,6 +970,63 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
             val mutable = state.servers.toMutableList()
             mutable[index] = transform(mutable[index])
             state.copy(servers = mutable)
+        }
+    }
+
+    private fun applyGeoCache(nodes: List<ServerNode>): List<ServerNode> {
+        if (geoCache.isEmpty()) return nodes
+        return nodes.map { node ->
+            val host = GeoIpResolver.extractHostFromUri(node.config)
+            val cached = if (!host.isNullOrBlank()) geoCache[host.lowercase()] else null
+            if (cached != null) node.copy(geo = cached) else node
+        }
+    }
+
+    private fun resolveAllServerLocations() {
+        geoJob?.cancel()
+        geoJob = viewModelScope.launch {
+            val pm = getApplication<Application>().getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm?.isPowerSaveMode == true) return@launch
+            val snapshot = _uiState.value.servers
+            if (snapshot.isEmpty() || !feedRepo.isNetworkConnected()) return@launch
+            val hostsNeeded = snapshot
+                .mapNotNull { GeoIpResolver.extractHostFromUri(it.config)?.lowercase() }
+                .distinct()
+                .filter { host ->
+                    !GeoIpResolver.isPrivateOrLocalHost(host) && !geoCache.containsKey(host)
+                }
+            if (hostsNeeded.isEmpty()) return@launch
+
+            var cacheUpdated = false
+            hostsNeeded.chunked(3).forEach { batch ->
+                val resolvedBatch = batch.map { host ->
+                    async {
+                        val sampleConfig = snapshot.firstOrNull {
+                            GeoIpResolver.extractHostFromUri(it.config)?.equals(host, ignoreCase = true) == true
+                        }?.config ?: return@async null
+                        val info = GeoIpResolver.lookupServerGeo(sampleConfig) ?: return@async null
+                        host to info
+                    }
+                }.awaitAll().filterNotNull()
+
+                if (resolvedBatch.isNotEmpty()) {
+                    resolvedBatch.forEach { (host, info) ->
+                        geoCache[host] = info
+                    }
+                    cacheUpdated = true
+                    _uiState.update { state ->
+                        val updatedServers = state.servers.map { node ->
+                            val host = GeoIpResolver.extractHostFromUri(node.config)?.lowercase()
+                            val info = if (host != null) geoCache[host] else null
+                            if (info != null) node.copy(geo = info) else node
+                        }
+                        state.copy(servers = updatedServers)
+                    }
+                }
+            }
+            if (cacheUpdated) {
+                prefs.saveGeoCache(geoCache)
+            }
         }
     }
 
@@ -1025,6 +1257,47 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
             isError = false,
         )
         addLog(LogLevel.OK, LogCategory.SYS, "Imported $addedCount custom config(s).")
+        if (_uiState.value.isOnline) {
+            resolveAllServerLocations()
+        }
+    }
+
+    fun copyImportedConfig(node: ServerNode) {
+        triggerHaptic(HapticStyle.LIGHT_TAP)
+        val clipboard =
+            getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(node.name, node.config))
+        setImportStatus(
+            my = "\"${node.name}\" URI ကို Clipboard သို့ ကူးယူပြီးပါပြီ။",
+            en = "Copied URI for \"${node.name}\" to clipboard.",
+            isError = false,
+        )
+    }
+
+    fun editImportedConfig(node: ServerNode) {
+        triggerHaptic(HapticStyle.LIGHT_TAP)
+        _uiState.update { it.copy(importInputText = node.config) }
+        ConfigUriCodec.parseUriToDraft(node.config)
+            .onSuccess { draft ->
+                _uiState.update {
+                    it.copy(
+                        builderDraft = draft,
+                        builderExpandTrigger = it.builderExpandTrigger + 1,
+                    )
+                }
+                setImportStatus(
+                    my = "\"${node.name}\" ကို Protocol Builder ထဲသို့ ထည့်သွင်းပြီးပါပြီ။",
+                    en = "Loaded \"${node.name}\" into Custom Protocol Builder.",
+                    isError = false,
+                )
+            }
+            .onFailure {
+                setImportStatus(
+                    my = "\"${node.name}\" URI ကို အကွက်ထဲသို့ ထည့်ပြီးပါပြီ။",
+                    en = "Loaded \"${node.name}\" URI into the input box.",
+                    isError = false,
+                )
+            }
     }
 
     fun deleteImportedConfig(node: ServerNode) {
@@ -1082,10 +1355,116 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
 
     fun applyDnsPreset(preset: DnsPreset) {
         triggerHaptic(HapticStyle.LIGHT_TAP)
+        clearDnsFeedback()
         if (preset == DnsPreset.CUSTOM) return
         updateCoreSettings("DNS preset applied: ${preset.label}.") {
             it.copy(remoteDns = preset.remoteDoh, directDns = preset.directDns)
         }
+        showDnsSavedFeedback(preset.label)
+    }
+
+    fun clearDnsFeedback() {
+        dnsFeedbackJob?.cancel()
+        _uiState.update { it.copy(dnsFeedback = null) }
+    }
+
+    fun validateAndSaveDns(remoteRaw: String, directRaw: String): Boolean {
+        triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        val remote = DnsPreset.normalizeLegacyRemoteDoh(remoteRaw)
+        val direct = directRaw.trim()
+        val isMy = _uiState.value.language == AppLanguage.MY
+
+        if (!isValidDohHttpsUrl(remote)) {
+            _uiState.update {
+                it.copy(
+                    dnsFeedback = DnsFeedbackMessage(
+                        message = if (isMy) {
+                            "Remote DNS နေရာတွင် မှန်ကန်သော https:// DoH URL တစ်ခုသာ ထည့်ပါ။"
+                        } else {
+                            "Remote DNS must be a single valid https:// DoH URL."
+                        },
+                        isError = true,
+                        errorField = "remote",
+                    ),
+                )
+            }
+            return false
+        }
+
+        val ipParts = direct.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (ipParts.isEmpty() || ipParts.any { !isValidDnsIp(it) }) {
+            _uiState.update {
+                it.copy(
+                    dnsFeedback = DnsFeedbackMessage(
+                        message = if (isMy) {
+                            "Direct DNS နေရာတွင် မှန်ကန်သော IPv4/IPv6 လိပ်စာများကို ကော်မာဖြင့် ခွဲထည့်ပါ။"
+                        } else {
+                            "Direct DNS must contain valid comma-separated IPv4 or IPv6 addresses."
+                        },
+                        isError = true,
+                        errorField = "direct",
+                    ),
+                )
+            }
+            return false
+        }
+
+        val normalizedDirect = ipParts.joinToString(", ")
+        updateCoreSettings("DNS settings updated (DoH: $remote).") {
+            it.copy(remoteDns = remote, directDns = normalizedDirect)
+        }
+        showDnsSavedFeedback(null)
+        return true
+    }
+
+    private fun showDnsSavedFeedback(presetLabel: String?) {
+        dnsFeedbackJob?.cancel()
+        val isMy = _uiState.value.language == AppLanguage.MY
+        val connected = _uiState.value.vpnState == VpnConnectionState.CONNECTED
+        val text = when {
+            connected && isMy -> "DNS သိမ်းဆည်းပြီး · ပြောင်းလဲမှုအတွက် VPN ပြန်ချိတ်ပါ"
+            connected -> "DNS saved · Reconnect VPN to apply"
+            presetLabel != null && isMy -> "$presetLabel ကို အသုံးပြုပြီးပါပြီ"
+            presetLabel != null -> "$presetLabel applied"
+            isMy -> "DNS ဆက်တင် သိမ်းဆည်းပြီးပါပြီ"
+            else -> "DNS saved"
+        }
+        _uiState.update {
+            it.copy(dnsFeedback = DnsFeedbackMessage(message = text, isError = false, errorField = null))
+        }
+        dnsFeedbackJob = viewModelScope.launch {
+            delay(3600L)
+            _uiState.update { state ->
+                if (state.dnsFeedback?.isError == false) state.copy(dnsFeedback = null) else state
+            }
+        }
+    }
+
+    private fun isValidDohHttpsUrl(raw: String): Boolean {
+        if (raw.isBlank() || raw.contains(',') || raw.any(Char::isWhitespace)) return false
+        return try {
+            val uri = java.net.URI(raw)
+            uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() && uri.host.contains('.')
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isValidDnsIp(raw: String): Boolean {
+        val v4 = raw.split('.')
+        if (v4.size == 4 && v4.all { part -> part.isNotEmpty() && part.all(Char::isDigit) && (part.toIntOrNull() in 0..255) }) {
+            return true
+        }
+        if (raw.contains(':')) {
+            val cleaned = raw.trim('[', ']')
+            return try {
+                java.net.InetAddress.getByName(cleaned) is java.net.Inet6Address &&
+                    Regex("""^[0-9a-fA-F:]+$""").matches(cleaned)
+            } catch (_: Exception) {
+                false
+            }
+        }
+        return false
     }
 
     fun updateRemoteDns(url: String) {

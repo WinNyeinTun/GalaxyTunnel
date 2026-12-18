@@ -384,13 +384,24 @@ class GalaxyTunnelVpnService : VpnService() {
 
                 // 1. Screen OFF: zero stats polling, zero broadcasts, zero notification churn
                 if (!screenOn) {
-                    delay(10_000L)
+                    delay(15_000L)
                     lastPollMs = System.currentTimeMillis()
                     continue
                 }
 
-                // 2. Adaptive polling cadence: 2s when UI is open, 5s when minimized in background
-                val pollDelayMs = if (isUiVisible) 2_000L else 5_000L
+                val isPowerSave = try {
+                    powerManager?.isPowerSaveMode == true
+                } catch (_: Exception) {
+                    false
+                }
+
+                // 2. Adaptive polling cadence respecting foreground visibility and system Power Saver
+                val pollDelayMs = when {
+                    !isUiVisible && isPowerSave -> 15_000L
+                    !isUiVisible -> 8_000L
+                    isPowerSave -> 3_000L
+                    else -> 2_000L
+                }
                 delay(pollDelayMs)
                 if (!isActive || !controller.isRunning) break
 
@@ -466,12 +477,14 @@ class GalaxyTunnelVpnService : VpnService() {
     private fun stopTunnel(userRequested: Boolean) {
         startStopJob?.cancel()
         startStopJob = serviceScope.launch {
+            val totalUsed = currentSnapshot.totalDownBytes + currentSnapshot.totalUpBytes
+            val usedSuffix = if (totalUsed > 0L) " (Used ${formatBytes(totalUsed)})" else ""
             teardownCoreAndTun()
             updateAndBroadcastState(VpnRuntimeSnapshot(state = VpnConnectionState.DISCONNECTED))
             emitLog(
                 LogLevel.INFO,
                 LogCategory.VPN,
-                if (userRequested) "VPN disconnected by user." else "VPN session stopped.",
+                (if (userRequested) "VPN disconnected by user" else "VPN session stopped") + "$usedSuffix.",
             )
             stopForegroundClean()
             stopSelf()
@@ -518,6 +531,8 @@ class GalaxyTunnelVpnService : VpnService() {
             putExtra(VpnIpc.EXTRA_DURATION_SEC, snapshot.durationSeconds)
             putExtra(VpnIpc.EXTRA_DOWN_BPS, snapshot.downBytesPerSec)
             putExtra(VpnIpc.EXTRA_UP_BPS, snapshot.upBytesPerSec)
+            putExtra(VpnIpc.EXTRA_TOTAL_DOWN_BYTES, snapshot.totalDownBytes)
+            putExtra(VpnIpc.EXTRA_TOTAL_UP_BYTES, snapshot.totalUpBytes)
             if (snapshot.lastError != null) {
                 putExtra(VpnIpc.EXTRA_ERROR, snapshot.lastError)
             }

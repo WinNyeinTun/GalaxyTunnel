@@ -35,9 +35,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -65,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -104,6 +109,7 @@ import com.example.ui.theme.GalaxyRose
 import com.example.ui.theme.GalaxyTheme
 import com.example.ui.theme.GalaxyViolet
 import com.example.util.QrDecoder
+import com.example.util.QrEncoder
 import com.example.viewmodel.GalaxyUiState
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -123,6 +129,8 @@ fun ImportConfigScreen(
     onLoadUriIntoBuilder: () -> Unit,
     onBuildUri: () -> Unit,
     onSaveConfigs: () -> Unit,
+    onCopyImported: (ServerNode) -> Unit,
+    onEditImported: (ServerNode) -> Unit,
     onDeleteImported: (ServerNode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -132,6 +140,13 @@ fun ImportConfigScreen(
     var showQrDialog by remember { mutableStateOf(false) }
     var builderExpanded by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<ServerNode?>(null) }
+    var shareQrCandidate by remember { mutableStateOf<ServerNode?>(null) }
+
+    LaunchedEffect(state.builderExpandTrigger) {
+        if (state.builderExpandTrigger > 0) {
+            builderExpanded = true
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -411,18 +426,62 @@ fun ImportConfigScreen(
                                 color = colors.textSecondary,
                             )
                         }
-                        IconButton(
-                            onClick = { deleteCandidate = node },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("delete_imported_${node.id}"),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = "Delete config",
-                                tint = colors.accentRose,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            IconButton(
+                                onClick = { onCopyImported(node) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("copy_imported_${node.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ContentCopy,
+                                    contentDescription = copy.copyConfigDesc,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { shareQrCandidate = node },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("share_qr_imported_${node.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.QrCode2,
+                                    contentDescription = copy.shareQrDesc,
+                                    tint = colors.accentBlue,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { onEditImported(node) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("edit_imported_${node.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Edit,
+                                    contentDescription = copy.editConfigDesc,
+                                    tint = colors.accentAmber,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { deleteCandidate = node },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("delete_imported_${node.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = copy.deleteConfigDesc,
+                                    tint = colors.accentRose,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -450,6 +509,16 @@ fun ImportConfigScreen(
                 onQrScanned(value)
             },
             onDismiss = { showQrDialog = false },
+        )
+    }
+
+    // Offline QR Share Dialog
+    shareQrCandidate?.let { node ->
+        QrShareDialog(
+            node = node,
+            copy = copy,
+            onCopyUri = { onCopyImported(node) },
+            onDismiss = { shareQrCandidate = null },
         )
     }
 
@@ -487,6 +556,138 @@ fun ImportConfigScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun QrShareDialog(
+    node: ServerNode,
+    copy: GalaxyCopy,
+    onCopyUri: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = GalaxyTheme.colors
+    val qrBitmap = remember(node.config) {
+        QrEncoder.encodeToBitmap(node.config, sizePx = 512, margin = 1)
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = colors.bgSecondary,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = copy.shareQrTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = "${node.name} · ${node.protocol}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = copy.closeBtn,
+                            tint = colors.textSecondary,
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.size(230.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (qrBitmap != null) {
+                            Image(
+                                bitmap = qrBitmap.asImageBitmap(),
+                                contentDescription = copy.shareQrTitle,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Text(
+                                text = "QR unavailable",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.DarkGray,
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = copy.shareQrNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = onCopyUri,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GalaxyBlueDeep,
+                            contentColor = Color.White,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("qr_share_copy_uri_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(copy.copyUriBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize(),
+                    ) {
+                        Text(copy.closeBtn, color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 
