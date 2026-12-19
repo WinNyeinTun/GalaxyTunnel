@@ -156,6 +156,22 @@ object XrayConfigGenerator {
                         put("sniffing", JSONObject(sniffingObj.toString()))
                     },
                 )
+                // Loopback-only HTTP inbound used strictly by the UI process for accurate Exit IP verification
+                put(
+                    JSONObject().apply {
+                        put("tag", "http-local-check")
+                        put("listen", "127.0.0.1")
+                        put("port", LOCAL_HTTP_PORT)
+                        put("protocol", "http")
+                        put(
+                            "settings",
+                            JSONObject().apply {
+                                put("userLevel", 8)
+                            },
+                        )
+                        put("sniffing", JSONObject(sniffingObj.toString()))
+                    },
+                )
             } else {
                 put(
                     JSONObject().apply {

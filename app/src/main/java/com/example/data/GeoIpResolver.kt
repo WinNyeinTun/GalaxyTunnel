@@ -5,15 +5,26 @@ import com.example.model.ExitIpInfo
 import com.example.model.ServerGeoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.example.vpn.XrayConfigGenerator
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URI
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.TimeUnit
 
 object GeoIpResolver {
 
     private val client: OkHttpClient get() = GalaxyHttpClient.base
+    private val proxiedClient: OkHttpClient by lazy {
+        GalaxyHttpClient.base.newBuilder()
+            .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", XrayConfigGenerator.LOCAL_HTTP_PORT)))
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
     private val cdnRegex = Regex(
@@ -163,7 +174,7 @@ object GeoIpResolver {
                     .header("Accept", "application/json")
                     .header("Cache-Control", "no-store")
                     .build()
-                client.newCall(req).execute().use { resp ->
+                proxiedClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) continue
                     val body = resp.body?.string().orEmpty()
                     if (body.isBlank()) continue
