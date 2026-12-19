@@ -174,7 +174,6 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
 
     private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val shortTimeFormatter = SimpleDateFormat("HH:mm", Locale.US)
-    private var geoCache: MutableMap<String, ServerGeoInfo> = prefs.getGeoCache().toMutableMap()
     private var geoJob: Job? = null
     private var exitIpJob: Job? = null
     private var orbHintJob: Job? = null
@@ -645,7 +644,8 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
             if (info != null) {
                 _uiState.update { it.copy(exitIpState = ExitIpState.Verified(info)) }
                 val placeLabel = if (info.place.isNotEmpty()) " (${info.place})" else ""
-                addLog(LogLevel.OK, LogCategory.NET, "Exit IP verified: ${info.ip}$placeLabel")
+                val orgLabel = if (info.org.isNotEmpty()) " · ${info.org}" else ""
+                addLog(LogLevel.OK, LogCategory.NET, "Exit IP verified: ${info.ip}$placeLabel$orgLabel")
             } else {
                 _uiState.update { it.copy(exitIpState = ExitIpState.Unavailable) }
                 addLog(LogLevel.WARN, LogCategory.NET, "Exit IP lookup unavailable.")
@@ -973,61 +973,11 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun applyGeoCache(nodes: List<ServerNode>): List<ServerNode> {
-        if (geoCache.isEmpty()) return nodes
-        return nodes.map { node ->
-            val host = GeoIpResolver.extractHostFromUri(node.config)
-            val cached = if (!host.isNullOrBlank()) geoCache[host.lowercase()] else null
-            if (cached != null) node.copy(geo = cached) else node
-        }
-    }
+    private fun applyGeoCache(nodes: List<ServerNode>): List<ServerNode> = nodes
 
     private fun resolveAllServerLocations() {
         geoJob?.cancel()
-        geoJob = viewModelScope.launch {
-            val pm = getApplication<Application>().getSystemService(Context.POWER_SERVICE) as? PowerManager
-            if (pm?.isPowerSaveMode == true) return@launch
-            val snapshot = _uiState.value.servers
-            if (snapshot.isEmpty() || !feedRepo.isNetworkConnected()) return@launch
-            val hostsNeeded = snapshot
-                .mapNotNull { GeoIpResolver.extractHostFromUri(it.config)?.lowercase() }
-                .distinct()
-                .filter { host ->
-                    !GeoIpResolver.isPrivateOrLocalHost(host) && !geoCache.containsKey(host)
-                }
-            if (hostsNeeded.isEmpty()) return@launch
-
-            var cacheUpdated = false
-            hostsNeeded.chunked(3).forEach { batch ->
-                val resolvedBatch = batch.map { host ->
-                    async {
-                        val sampleConfig = snapshot.firstOrNull {
-                            GeoIpResolver.extractHostFromUri(it.config)?.equals(host, ignoreCase = true) == true
-                        }?.config ?: return@async null
-                        val info = GeoIpResolver.lookupServerGeo(sampleConfig) ?: return@async null
-                        host to info
-                    }
-                }.awaitAll().filterNotNull()
-
-                if (resolvedBatch.isNotEmpty()) {
-                    resolvedBatch.forEach { (host, info) ->
-                        geoCache[host] = info
-                    }
-                    cacheUpdated = true
-                    _uiState.update { state ->
-                        val updatedServers = state.servers.map { node ->
-                            val host = GeoIpResolver.extractHostFromUri(node.config)?.lowercase()
-                            val info = if (host != null) geoCache[host] else null
-                            if (info != null) node.copy(geo = info) else node
-                        }
-                        state.copy(servers = updatedServers)
-                    }
-                }
-            }
-            if (cacheUpdated) {
-                prefs.saveGeoCache(geoCache)
-            }
-        }
+        // Per-server GeoIP lookup (CDN/city/flag) disabled per user preference; also saves battery and data.
     }
 
     // === IMPORT CONFIG & CUSTOM PROTOCOL BUILDER ===

@@ -83,7 +83,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
-import com.example.data.GeoIpResolver
 import com.example.i18n.GalaxyCopy
 import com.example.model.ServerHealth
 import com.example.model.ServerNode
@@ -876,7 +875,7 @@ fun UnifiedServerRow(
             .testTag("server_card_$index")
             .background(rowBg)
             .clickable(onClick = onSelect)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -903,92 +902,64 @@ fun UnifiedServerRow(
             }
         }
 
-        // Server Name + clean single metadata row (Protocol · Health · Ping ms)
+        // Server Name + clean compact metadata row (Protocol · Health · Ping ms)
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = server.name,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                ),
             )
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                val metaStyle = TextStyle(
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                )
                 Text(
                     text = server.protocol.uppercase(),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary.copy(alpha = 0.72f),
                     maxLines = 1,
+                    style = metaStyle,
                 )
                 Text(
                     text = "·",
-                    fontSize = 11.sp,
                     color = colors.textSecondary.copy(alpha = 0.45f),
+                    style = metaStyle,
                 )
                 Text(
                     text = healthLabel,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
                     color = healthColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = metaStyle,
                 )
                 if (server.pingMs > 0) {
                     Text(
                         text = "·",
-                        fontSize = 11.sp,
                         color = colors.textSecondary.copy(alpha = 0.45f),
+                        style = metaStyle,
                     )
                     Text(
                         text = "${server.pingMs} ms",
-                        fontFamily = FiraCodeFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
                         color = pingColor,
                         maxLines = 1,
+                        style = metaStyle.copy(fontFamily = FiraCodeFontFamily),
                     )
-                }
-                val geo = server.geo
-                if (geo != null) {
-                    val flag = GeoIpResolver.countryCodeToFlag(geo.countryCode)
-                    val place = geo.city.ifBlank { geo.countryCode }.ifBlank { geo.country }
-                    if (flag.isNotEmpty() || place.isNotEmpty()) {
-                        Text(
-                            text = "·",
-                            fontSize = 11.sp,
-                            color = colors.textSecondary.copy(alpha = 0.45f),
-                        )
-                        Text(
-                            text = listOf(flag, place).filter { it.isNotEmpty() }.joinToString(" "),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (geo.isCdn) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = GalaxyAmber.copy(alpha = 0.16f),
-                        ) {
-                            Text(
-                                text = "CDN",
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.accentAmber,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
                 }
             }
         }

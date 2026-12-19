@@ -251,14 +251,14 @@ fun SplashScreenOverlay(
             ) {
                 // Rocket Stage + Ambient Glow
                 Box(
-                    modifier = Modifier.size(width = 160.dp, height = 196.dp),
+                    modifier = Modifier.size(width = 156.dp, height = 156.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     // Ambient radial glow behind rocket (cached brush, alpha animated on GPU layer)
                     val ambientAlpha = (0.16f + animatedProgress * 0.55f).coerceIn(0f, 0.85f)
                     Box(
                         modifier = Modifier
-                            .size(width = 152.dp, height = 196.dp)
+                            .size(width = 152.dp, height = 156.dp)
                             .graphicsLayer { alpha = ambientAlpha }
                             .drawWithCache {
                                 val centerOffset = Offset(size.width / 2f, size.height / 2f)
@@ -281,7 +281,7 @@ fun SplashScreenOverlay(
                     // Rocket Transform & cached vector geometry (zero per-frame recomposition or Path allocation)
                     Box(
                         modifier = Modifier
-                            .size(width = 112.dp, height = 192.dp)
+                            .size(width = 120.dp, height = 144.dp)
                             .graphicsLayer {
                                 val b = blastProgress.value
                                 val ty = when {
@@ -540,68 +540,69 @@ private class SplashRocketGeometry(
 }
 
 private fun buildSplashRocketGeometry(size: Size): SplashRocketGeometry {
-    val s = minOf(size.width / 64f, size.height / 116f)
+    // Short, balanced rocket proportions (matching the 64×64 badge rocket body + flame room)
+    val s = minOf(size.width / 64f, size.height / 76f)
     val ox = (size.width - 64f * s) / 2f
-    val oy = (size.height - 116f * s) / 2f
+    val oy = (size.height - 76f * s) / 2f
     fun px(x: Float) = ox + x * s
     fun py(y: Float) = oy + y * s
 
     val leftFin = Path().apply {
-        moveTo(px(22.6f), py(52f))
-        cubicTo(px(15.8f), py(57.5f), px(12.2f), py(65.5f), px(12.8f), py(74.5f))
-        cubicTo(px(16.6f), py(72.2f), px(20.2f), py(71.2f), px(23.4f), py(71.8f))
+        moveTo(px(23f), py(32f))
+        cubicTo(px(16.5f), py(35.5f), px(13f), py(41f), px(13.5f), py(46.5f))
+        cubicTo(px(17f), py(44.8f), px(20.5f), py(44f), px(23.5f), py(44.5f))
         close()
     }
     val rightFin = Path().apply {
-        moveTo(px(41.4f), py(52f))
-        cubicTo(px(48.2f), py(57.5f), px(51.8f), py(65.5f), px(51.2f), py(74.5f))
-        cubicTo(px(47.4f), py(72.2f), px(43.8f), py(71.2f), px(40.6f), py(71.8f))
+        moveTo(px(41f), py(32f))
+        cubicTo(px(47.5f), py(35.5f), px(51f), py(41f), px(50.5f), py(46.5f))
+        cubicTo(px(47f), py(44.8f), px(43.5f), py(44f), px(40.5f), py(44.5f))
         close()
     }
     val fuselage = Path().apply {
-        moveTo(px(32f), py(4f))
-        cubicTo(px(24.6f), py(14.5f), px(21.8f), py(30f), px(22.8f), py(71f))
-        cubicTo(px(23f), py(73f), px(24.3f), py(74.5f), px(26.2f), py(74.5f))
-        lineTo(px(37.8f), py(74.5f))
-        cubicTo(px(39.7f), py(74.5f), px(41f), py(73f), px(41.2f), py(71f))
-        cubicTo(px(42.2f), py(30f), px(39.4f), py(14.5f), px(32f), py(4f))
+        moveTo(px(32f), py(7f))
+        cubicTo(px(24.5f), py(14f), px(21.5f), py(24f), px(22.5f), py(43.5f))
+        cubicTo(px(22.6f), py(45f), px(23.8f), py(46f), px(25.3f), py(46f))
+        lineTo(px(38.7f), py(46f))
+        cubicTo(px(40.2f), py(46f), px(41.4f), py(45f), px(41.5f), py(43.5f))
+        cubicTo(px(42.5f), py(24f), px(39.5f), py(14f), px(32f), py(7f))
         close()
     }
     val nozzle = Path().apply {
-        moveTo(px(26f), py(74.5f))
-        lineTo(px(38f), py(74.5f))
-        lineTo(px(39.2f), py(79.5f))
-        cubicTo(px(39.3f), py(80.2f), px(38.8f), py(80.8f), px(38f), py(80.8f))
-        lineTo(px(26f), py(80.8f))
-        cubicTo(px(25.2f), py(80.8f), px(24.7f), py(80.2f), px(24.8f), py(79.5f))
+        moveTo(px(25.5f), py(46f))
+        lineTo(px(38.5f), py(46f))
+        lineTo(px(39.4f), py(49.6f))
+        cubicTo(px(39.5f), py(50.2f), px(39f), py(50.6f), px(38.4f), py(50.6f))
+        lineTo(px(25.6f), py(50.6f))
+        cubicTo(px(25f), py(50.6f), px(24.5f), py(50.2f), px(24.6f), py(49.6f))
         close()
     }
     val centerFin = Path().apply {
-        moveTo(px(30.8f), py(63.5f))
-        cubicTo(px(30.8f), py(62.6f), px(31.3f), py(62f), px(32f), py(62f))
-        cubicTo(px(32.7f), py(62f), px(33.2f), py(62.6f), px(33.2f), py(63.5f))
-        lineTo(px(33.6f), py(74.8f))
-        lineTo(px(30.4f), py(74.8f))
+        moveTo(px(30.9f), py(39.5f))
+        cubicTo(px(30.9f), py(38.8f), px(31.4f), py(38.3f), px(32f), py(38.3f))
+        cubicTo(px(32.6f), py(38.3f), px(33.1f), py(38.8f), px(33.1f), py(39.5f))
+        lineTo(px(33.4f), py(46.2f))
+        lineTo(px(30.6f), py(46.2f))
         close()
     }
     val nozzleRight = Path().apply {
-        moveTo(px(32f), py(74.5f))
-        lineTo(px(38f), py(74.5f))
-        lineTo(px(39.2f), py(79.5f))
-        cubicTo(px(39.3f), py(80.2f), px(38.8f), py(80.8f), px(38f), py(80.8f))
-        lineTo(px(32f), py(80.8f))
+        moveTo(px(32f), py(46f))
+        lineTo(px(38.5f), py(46f))
+        lineTo(px(39.4f), py(49.6f))
+        cubicTo(px(39.5f), py(50.2f), px(39f), py(50.6f), px(38.4f), py(50.6f))
+        lineTo(px(32f), py(50.6f))
         close()
     }
     val outerFlame = Path().apply {
-        moveTo(px(25.5f), py(80.5f))
-        cubicTo(px(23.2f), py(90f), px(26.6f), py(101f), px(32f), py(112f))
-        cubicTo(px(37.4f), py(101f), px(40.8f), py(90f), px(38.5f), py(80.5f))
+        moveTo(px(26.2f), py(50.4f))
+        cubicTo(px(24.6f), py(56.8f), px(27.2f), py(64.5f), px(32f), py(71.5f))
+        cubicTo(px(36.8f), py(64.5f), px(39.4f), py(56.8f), px(37.8f), py(50.4f))
         close()
     }
     val innerFlame = Path().apply {
-        moveTo(px(28.5f), py(80.5f))
-        cubicTo(px(27.5f), py(87.5f), px(29.4f), py(95.5f), px(32f), py(102f))
-        cubicTo(px(34.6f), py(95.5f), px(36.5f), py(87.5f), px(35.5f), py(80.5f))
+        moveTo(px(28.8f), py(50.4f))
+        cubicTo(px(28f), py(55.2f), px(29.6f), py(60.5f), px(32f), py(64.5f))
+        cubicTo(px(34.4f), py(60.5f), px(36f), py(55.2f), px(35.2f), py(50.4f))
         close()
     }
     val fullSilhouette = Path().apply {
@@ -612,13 +613,13 @@ private fun buildSplashRocketGeometry(size: Size): SplashRocketGeometry {
     }
     val outerFlameBrush = Brush.verticalGradient(
         colors = listOf(Color(0xFFFB923C), Color(0xFFF97316), Color(0x00EF4444)),
-        startY = py(80f),
-        endY = py(112f),
+        startY = py(50f),
+        endY = py(71.5f),
     )
     val innerFlameBrush = Brush.verticalGradient(
         colors = listOf(Color.White, Color(0xFFFDE047), Color(0x00FB923C)),
-        startY = py(80f),
-        endY = py(102f),
+        startY = py(50f),
+        endY = py(64.5f),
     )
 
     return SplashRocketGeometry(
@@ -640,7 +641,7 @@ private fun buildSplashRocketGeometry(size: Size): SplashRocketGeometry {
 }
 
 /**
- * Exact 64×116 SVG rocket vector rendered natively in Compose Canvas using pre-cached geometry:
+ * Compact 64×76 rocket vector rendered natively in Compose Canvas using pre-cached geometry:
  * - Dynamic bottom-to-top color fill controlled by `pct` (0..100)
  * - Rising luminous cyan charge line inside the silhouette
  * - Igniting & flickering orange/yellow thruster flame from 35% upward and full flare on launch
@@ -659,15 +660,15 @@ private fun DrawScope.drawProgressiveSplashRocket(
     if (pct >= 35f || isLaunching) {
         val ignition = if (isLaunching) 1f else ((pct - 35f) / 65f).coerceIn(0f, 1f)
         val flameAlpha = if (isLaunching) 1f else (0.25f + ignition * 0.75f)
-        val baseScaleY = if (isLaunching) 2.15f else (0.45f + ignition * 0.70f)
-        val baseScaleX = if (isLaunching) 1.20f else (0.85f + ignition * 0.20f)
+        val baseScaleY = if (isLaunching) 1.65f else (0.45f + ignition * 0.60f)
+        val baseScaleX = if (isLaunching) 1.16f else (0.86f + ignition * 0.18f)
         val flickY = 1f + 0.22f * flicker
         val flickX = 1f - 0.08f * flicker
 
         scale(
             scaleX = baseScaleX * flickX,
             scaleY = baseScaleY * flickY,
-            pivot = Offset(px(32f), py(81f)),
+            pivot = Offset(px(32f), py(50.5f)),
         ) {
             drawPath(
                 path = geometry.outerFlame,
@@ -696,31 +697,31 @@ private fun DrawScope.drawProgressiveSplashRocket(
     drawPath(geometry.nozzle, color = dormantFill.copy(alpha = 0.12f))
     drawPath(geometry.nozzle, color = dormantFill.copy(alpha = 0.40f), style = Stroke(width = 1.3f * s, join = StrokeJoin.Round))
 
-    drawCircle(color = Color(0x800F172A), radius = 5.6f * s, center = Offset(px(32f), py(36.5f)))
+    drawCircle(color = Color(0x800F172A), radius = 5.5f * s, center = Offset(px(32f), py(28.5f)))
     drawCircle(
         color = dormantFill.copy(alpha = 0.42f),
-        radius = 5.6f * s,
-        center = Offset(px(32f), py(36.5f)),
+        radius = 5.5f * s,
+        center = Offset(px(32f), py(28.5f)),
         style = Stroke(width = 1.4f * s),
     )
     drawLine(
         color = dormantFill.copy(alpha = 0.28f),
-        start = Offset(px(23.5f), py(60.5f)),
-        end = Offset(px(40.5f), py(60.5f)),
+        start = Offset(px(23.2f), py(37f)),
+        end = Offset(px(40.8f), py(37f)),
         strokeWidth = 1.2f * s,
     )
 
     // 3. LAYER 2: Full-Color Sleek Rocket revealed smoothly from bottom to top
-    val totalH = 78.5f
+    val totalH = 44.5f
     val fillH = (pct / 100f) * totalH
-    val fillY = 81.5f - fillH
+    val fillY = 51f - fillH
 
     if (fillH > 0.2f) {
         clipRect(
             left = px(0f),
             top = py(fillY),
             right = px(64f),
-            bottom = py(82f),
+            bottom = py(52f),
         ) {
             drawPath(geometry.leftFin, color = Color(0xFFF43F5E))
             drawPath(geometry.rightFin, color = Color(0xFFE11D48))
@@ -730,27 +731,27 @@ private fun DrawScope.drawProgressiveSplashRocket(
                 drawRect(
                     color = Color(0xFFE2E8F0).copy(alpha = 0.85f),
                     topLeft = Offset(px(32f), py(0f)),
-                    size = Size(20f * s, 80f * s),
+                    size = Size(20f * s, 50f * s),
                 )
                 drawRect(
                     color = Color(0xFFF43F5E),
                     topLeft = Offset(px(16f), py(0f)),
-                    size = Size(32f * s, 21.5f * s),
+                    size = Size(32f * s, 18.5f * s),
                 )
                 drawRect(
                     color = Color(0xFFE11D48).copy(alpha = 0.50f),
                     topLeft = Offset(px(32f), py(0f)),
-                    size = Size(16f * s, 21.5f * s),
+                    size = Size(16f * s, 18.5f * s),
                 )
                 drawRect(
                     color = Color(0xFFF43F5E),
-                    topLeft = Offset(px(18f), py(58.5f)),
-                    size = Size(28f * s, 3.2f * s),
+                    topLeft = Offset(px(18f), py(35.5f)),
+                    size = Size(28f * s, 3.0f * s),
                 )
                 drawRect(
                     color = Color(0xFFBE123C).copy(alpha = 0.45f),
-                    topLeft = Offset(px(32f), py(58.5f)),
-                    size = Size(14f * s, 3.2f * s),
+                    topLeft = Offset(px(32f), py(35.5f)),
+                    size = Size(14f * s, 3.0f * s),
                 )
             }
 
@@ -758,9 +759,9 @@ private fun DrawScope.drawProgressiveSplashRocket(
             drawPath(geometry.nozzle, color = Color(0xFF475569))
             drawPath(geometry.nozzleRight, color = Color(0xFF334155))
 
-            drawCircle(color = Color(0xFFCBD5E1), radius = 6f * s, center = Offset(px(32f), py(36.5f)))
-            drawCircle(color = Color(0xFF0EA5E9), radius = 4.3f * s, center = Offset(px(32f), py(36.5f)))
-            drawCircle(color = Color(0xFFE0F2FE), radius = 1.4f * s, center = Offset(px(30.6f), py(35.1f)))
+            drawCircle(color = Color(0xFFCBD5E1), radius = 6f * s, center = Offset(px(32f), py(28.5f)))
+            drawCircle(color = Color(0xFF0EA5E9), radius = 4.3f * s, center = Offset(px(32f), py(28.5f)))
+            drawCircle(color = Color(0xFFE0F2FE), radius = 1.4f * s, center = Offset(px(30.6f), py(27.1f)))
         }
     }
 
@@ -769,9 +770,9 @@ private fun DrawScope.drawProgressiveSplashRocket(
         clipPath(geometry.fullSilhouette) {
             drawRoundRect(
                 color = Color(0xFF38BDF8).copy(alpha = 0.88f),
-                topLeft = Offset(px(10f), py(fillY - 1.2f)),
-                size = Size(44f * s, 2.6f * s),
-                cornerRadius = CornerRadius(1.3f * s, 1.3f * s),
+                topLeft = Offset(px(10f), py(fillY - 1.1f)),
+                size = Size(44f * s, 2.4f * s),
+                cornerRadius = CornerRadius(1.2f * s, 1.2f * s),
             )
         }
     }

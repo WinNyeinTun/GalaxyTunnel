@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.data.GeoIpResolver
 import com.example.i18n.GalaxyCopy
 import com.example.model.ExitIpState
 import com.example.model.ServerNode
@@ -106,8 +105,8 @@ fun ServersScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("servers_screen_list"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Offline banner (shown only when offline)
         if (!state.isOnline) {
@@ -261,14 +260,6 @@ private fun VpnConnectionHudCard(
     } else {
         buildList {
             add(active.protocol.uppercase())
-            active.geo?.let { geo ->
-                val flag = GeoIpResolver.countryCodeToFlag(geo.countryCode)
-                val place = geo.city.ifBlank { geo.countryCode }.ifBlank { geo.country }
-                if (flag.isNotEmpty() || place.isNotEmpty()) {
-                    val cdnSuffix = if (geo.isCdn) " (CDN)" else ""
-                    add("${listOf(flag, place).filter { it.isNotEmpty() }.joinToString(" ")}$cdnSuffix")
-                }
-            }
             if (active.pingMs > 0) add("${active.pingMs} ms")
         }.joinToString(" · ")
     }
@@ -283,7 +274,7 @@ private fun VpnConnectionHudCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 22.dp),
+                .padding(horizontal = 18.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -356,43 +347,83 @@ private fun VpnConnectionHudCard(
                 exit = fadeOut(tween(160)) + shrinkVertically(tween(180)),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(11.dp),
                     color = GalaxyEmerald.copy(alpha = if (colors.isDark) 0.10f else 0.08f),
                     border = BorderStroke(1.dp, GalaxyEmerald.copy(alpha = 0.25f)),
                     modifier = Modifier
                         .padding(top = 10.dp)
+                        .fillMaxWidth()
                         .testTag("exit_ip_bar"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        val exitLabel = when (val exit = state.exitIpState) {
-                            ExitIpState.Checking -> copy.checkingExitIp
-                            is ExitIpState.Verified -> {
-                                val placePrefix = listOf(exit.info.flag, exit.info.place)
-                                    .filter { it.isNotEmpty() }
-                                    .joinToString(" ")
-                                if (placePrefix.isNotEmpty()) "$placePrefix · ${exit.info.ip}" else exit.info.ip
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            when (val exit = state.exitIpState) {
+                                is ExitIpState.Verified -> {
+                                    val locationPrefix = listOf(exit.info.flag, exit.info.place)
+                                        .filter { it.isNotEmpty() }
+                                        .joinToString(" ")
+                                    val topLine = if (locationPrefix.isNotEmpty()) {
+                                        "$locationPrefix · ${exit.info.ip}"
+                                    } else {
+                                        exit.info.ip
+                                    }
+                                    Text(
+                                        text = topLine,
+                                        color = colors.accentEmerald,
+                                        fontFamily = FiraCodeFontFamily,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (exit.info.org.isNotEmpty()) {
+                                        Text(
+                                            text = exit.info.org,
+                                            color = colors.textSecondary,
+                                            fontSize = 10.sp,
+                                            lineHeight = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                ExitIpState.Unavailable -> {
+                                    Text(
+                                        text = copy.exitIpUnavailable,
+                                        color = colors.accentEmerald,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                ExitIpState.Checking, ExitIpState.Idle -> {
+                                    Text(
+                                        text = copy.checkingExitIp,
+                                        color = colors.accentEmerald,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                            ExitIpState.Unavailable -> copy.exitIpUnavailable
-                            ExitIpState.Idle -> copy.checkingExitIp
                         }
-                        Text(
-                            text = exitLabel,
-                            color = colors.accentEmerald,
-                            fontFamily = if (state.exitIpState is ExitIpState.Verified) FiraCodeFontFamily else MaterialTheme.typography.bodySmall.fontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(7.dp))
                                 .clickable(
                                     enabled = state.exitIpState != ExitIpState.Checking,
                                     onClick = onRefreshExitIp,
@@ -544,7 +575,7 @@ private fun UnifiedServerListCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleExpand)
-                    .padding(horizontal = 15.dp, vertical = 13.dp),
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {

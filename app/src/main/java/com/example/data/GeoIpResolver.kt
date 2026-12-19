@@ -174,8 +174,16 @@ object GeoIpResolver {
                     val cc = json.optString("country_code").trim().uppercase()
                     val country = json.optString("country_name").ifBlank { json.optString("country") }.trim()
                     val city = json.optString("city").trim()
+                    val conn = json.optJSONObject("connection")
+                    val rawOrg = conn?.optString("org").orEmpty()
+                        .ifBlank { conn?.optString("isp").orEmpty() }
+                        .ifBlank { json.optString("org").orEmpty() }
+                        .ifBlank { json.optString("isp").orEmpty() }
+                        .trim()
+                    val cleanOrg = rawOrg.replace(Regex("""^AS\d+\s+""", RegexOption.IGNORE_CASE), "").trim()
                     val flag = countryCodeToFlag(cc)
                     val place = when {
+                        city.isNotEmpty() && country.isNotEmpty() && city.equals(country, ignoreCase = true) -> city
                         city.isNotEmpty() && cc.isNotEmpty() -> "$city, $cc"
                         country.isNotEmpty() -> country
                         cc.isNotEmpty() -> cc
@@ -186,6 +194,7 @@ object GeoIpResolver {
                         countryCode = cc,
                         flag = flag,
                         place = place,
+                        org = cleanOrg,
                     )
                 }
             } catch (_: Exception) {

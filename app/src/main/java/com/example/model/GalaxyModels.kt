@@ -76,6 +76,7 @@ data class ExitIpInfo(
     val countryCode: String,
     val flag: String,
     val place: String,
+    val org: String = "",
 )
 
 sealed interface ExitIpState {
