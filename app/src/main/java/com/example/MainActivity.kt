@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
             GalaxyTunnelTheme(
                 darkTheme = state.themeMode == AppThemeMode.DARK,
                 fontScale = state.fontSize.scale,
+                isMyanmar = state.language == com.example.model.AppLanguage.MY,
             ) {
                 GalaxyTunnelApp(viewModel = viewModel)
             }

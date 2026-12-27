@@ -949,6 +949,23 @@ fun UnifiedServerRow(
                     style = metaStyle,
                 )
                 if (server.pingMs > 0) {
+                    val ageMs = if (server.pingTestedAt > 0L) {
+                        (System.currentTimeMillis() - server.pingTestedAt).coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
+                    val isStale = server.pingTestedAt > 0L && ageMs >= com.example.viewmodel.GalaxyViewModel.PING_STALE_MS
+                    val ageLabel = if (server.pingTestedAt > 0L) {
+                        val diffSec = ageMs / 1000L
+                        when {
+                            diffSec < 60L -> copy.pingAgeNow
+                            diffSec < 3600L -> "${diffSec / 60L}m"
+                            diffSec < 86400L -> "${diffSec / 3600L}h"
+                            else -> "${diffSec / 86400L}d"
+                        }
+                    } else {
+                        ""
+                    }
                     Text(
                         text = "·",
                         color = colors.textSecondary.copy(alpha = 0.45f),
@@ -956,10 +973,22 @@ fun UnifiedServerRow(
                     )
                     Text(
                         text = "${server.pingMs} ms",
-                        color = pingColor,
+                        color = if (isStale) pingColor.copy(alpha = 0.55f) else pingColor,
                         maxLines = 1,
                         style = metaStyle.copy(fontFamily = FiraCodeFontFamily),
                     )
+                    if (ageLabel.isNotEmpty()) {
+                        Text(
+                            text = ageLabel,
+                            color = colors.textSecondary.copy(alpha = if (isStale) 0.50f else 0.72f),
+                            maxLines = 1,
+                            style = metaStyle.copy(
+                                fontFamily = FiraCodeFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                        )
+                    }
                 }
             }
         }

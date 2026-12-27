@@ -97,9 +97,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.i18n.GalaxyCopy
 import com.example.model.BuilderProtocol
 import com.example.model.BuilderTransport
+import com.example.model.CUSTOM_GROUP_ID
 import com.example.model.ProtocolBuilderDraft
 import com.example.model.ServerNode
 import com.example.ui.components.GalaxyCompactTextField
+import com.example.ui.components.ServerGroupManagerDialog
 import com.example.ui.theme.FiraCodeFontFamily
 import com.example.ui.theme.GalaxyAmber
 import com.example.ui.theme.GalaxyBlue
@@ -128,6 +130,9 @@ fun ImportConfigScreen(
     onUpdateDraft: ((ProtocolBuilderDraft) -> ProtocolBuilderDraft) -> Unit,
     onLoadUriIntoBuilder: () -> Unit,
     onBuildUri: () -> Unit,
+    onSelectTargetGroup: (String) -> Unit,
+    onCreateGroup: (String) -> Pair<Boolean, String>,
+    onDeleteGroup: (String) -> String?,
     onSaveConfigs: () -> Unit,
     onCopyImported: (ServerNode) -> Unit,
     onEditImported: (ServerNode) -> Unit,
@@ -138,6 +143,7 @@ fun ImportConfigScreen(
     val context = LocalContext.current
 
     var showQrDialog by remember { mutableStateOf(false) }
+    var showGroupManager by remember { mutableStateOf(false) }
     var builderExpanded by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<ServerNode?>(null) }
     var shareQrCandidate by remember { mutableStateOf<ServerNode?>(null) }
@@ -328,6 +334,119 @@ fun ImportConfigScreen(
             )
         }
 
+        // Target Group Selector (right above Save Config(s))
+        item(key = "target_group_selector") {
+            var groupMenuExpanded by remember { mutableStateOf(false) }
+            val targetOptions = buildList {
+                add(CUSTOM_GROUP_ID to copy.groupCustom)
+                state.serverGroups.forEach { g -> add(g.id to g.name) }
+            }
+            val selectedLabel = targetOptions.firstOrNull { it.first == state.importTargetGroupId }?.second
+                ?: copy.groupCustom
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = colors.bgSecondary,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = copy.targetGroupLabel,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = colors.surfaceElevated,
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { groupMenuExpanded = true }
+                                .testTag("import_target_group_dropdown"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = selectedLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.ExpandMore,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = groupMenuExpanded,
+                            onDismissRequest = { groupMenuExpanded = false },
+                            containerColor = colors.bgSecondary,
+                        ) {
+                            targetOptions.forEach { (id, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (id == state.importTargetGroupId) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (id == state.importTargetGroupId) colors.accentBlue else colors.textPrimary,
+                                        )
+                                    },
+                                    onClick = {
+                                        onSelectTargetGroup(id)
+                                        groupMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = GalaxyBlue.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, GalaxyBlue.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { showGroupManager = true }
+                            .testTag("import_manage_groups_button"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = copy.groupManageTitle,
+                                tint = colors.accentBlue,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Save Config(s) Button
         item(key = "save_configs_cta") {
             Surface(
@@ -420,10 +539,12 @@ fun ImportConfigScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = node.protocol,
-                                fontSize = 10.sp,
+                                text = "${node.protocol} · ${state.groupDisplayName(node.groupId)}",
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Row(
@@ -519,6 +640,18 @@ fun ImportConfigScreen(
             copy = copy,
             onCopyUri = { onCopyImported(node) },
             onDismiss = { shareQrCandidate = null },
+        )
+    }
+
+    // Server Group Manager Modal
+    if (showGroupManager) {
+        ServerGroupManagerDialog(
+            state = state,
+            copy = copy,
+            onCreateGroup = onCreateGroup,
+            onDeleteGroup = onDeleteGroup,
+            onAddConfigsForGroup = { grpId -> onSelectTargetGroup(grpId) },
+            onDismiss = { showGroupManager = false },
         )
     }
 

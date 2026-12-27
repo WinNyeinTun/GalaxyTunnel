@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,16 +80,27 @@ import com.example.model.AppFontSize
 import com.example.model.AppThemeMode
 import com.example.model.BypassMode
 import com.example.model.ConnectionMode
+import com.example.model.DnsMode
 import com.example.model.DnsPreset
+import com.example.model.DnsTestGrade
+import com.example.model.DnsTestPhase
 import com.example.model.DomainStrategy
 import com.example.model.InstalledAppInfo
 import com.example.model.SplitTunnelMode
+import com.example.model.VpnConnectionState
 import androidx.compose.foundation.border
 import com.example.ui.components.GalaxyCompactSwitch
 import com.example.ui.components.GalaxyCompactTextField
+import com.example.ui.theme.FiraCodeFontFamily
+import com.example.ui.theme.GalaxyBlue
 import com.example.ui.theme.GalaxyBlueDeep
 import com.example.ui.theme.GalaxyTheme
 import com.example.viewmodel.GalaxyUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private const val DNS_OPTION_AUTO = "AUTO"
 
 @Composable
 fun SettingsScreenFull(
@@ -97,6 +109,10 @@ fun SettingsScreenFull(
     onSetConnectionMode: (ConnectionMode) -> Unit,
     onSetBypassMode: (BypassMode) -> Unit,
     onApplyDnsPreset: (DnsPreset) -> Unit,
+    onSelectAutoDns: () -> Unit,
+    onRunDnsStabilityTest: () -> Unit,
+    onSelectDnsFromTestResult: (String) -> Unit,
+    onMarkDnsManual: () -> Unit,
     onSaveDns: (String, String) -> Boolean,
     onClearDnsFeedback: () -> Unit,
     onSetSplitTunnelMode: (SplitTunnelMode) -> Unit,
@@ -115,9 +131,11 @@ fun SettingsScreenFull(
     val activeDnsPreset = remember(core.remoteDns, core.directDns) {
         DnsPreset.detect(core.remoteDns, core.directDns)
     }
+    val isAutoDns = state.dnsMode == DnsMode.AUTO
+    val shortTimeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
 
     var showAppPicker by remember { mutableStateOf(false) }
-    var dnsEditorExpanded by remember { mutableStateOf(activeDnsPreset == DnsPreset.CUSTOM) }
+    var dnsEditorExpanded by remember { mutableStateOf(!isAutoDns && activeDnsPreset == DnsPreset.CUSTOM) }
     var draftRemoteDns by remember(core.remoteDns) { mutableStateOf(core.remoteDns) }
     var draftDirectDns by remember(core.directDns) { mutableStateOf(core.directDns) }
 
@@ -224,13 +242,14 @@ fun SettingsScreenFull(
                             Box(modifier = Modifier.weight(1f)) {
                                 SettingsSectionTitle(Icons.Filled.Language, colors.accentBlue, copy.dnsSettingsLabel)
                             }
-                            if (activeDnsPreset != DnsPreset.CUSTOM && !dnsEditorExpanded) {
+                            if (!dnsEditorExpanded && (isAutoDns || activeDnsPreset != DnsPreset.CUSTOM)) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = colors.accentBlue.copy(alpha = 0.12f),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
+                                            onMarkDnsManual()
                                             draftRemoteDns = core.remoteDns
                                             draftDirectDns = core.directDns
                                             dnsEditorExpanded = true
@@ -255,31 +274,58 @@ fun SettingsScreenFull(
                             fontWeight = FontWeight.Bold,
                             color = colors.textSecondary,
                         )
+                        val dnsOptions = remember(copy.dnsAutoPresetLabel) {
+                            listOf(DNS_OPTION_AUTO to copy.dnsAutoPresetLabel) +
+                                DnsPreset.entries.map { it.key to it.label }
+                        }
+                        val selectedDnsLabel = when {
+                            dnsEditorExpanded -> DnsPreset.CUSTOM.label
+                            isAutoDns -> copy.dnsAutoPresetLabel
+                            else -> activeDnsPreset.label
+                        }
                         SettingsDropdownSelector(
-                            selectedLabel = if (dnsEditorExpanded && activeDnsPreset != DnsPreset.CUSTOM) {
-                                DnsPreset.CUSTOM.label
-                            } else {
-                                activeDnsPreset.label
-                            },
-                            options = DnsPreset.entries.map { it to it.label },
-                            onSelect = { preset ->
-                                if (preset == DnsPreset.CUSTOM) {
-                                    draftRemoteDns = core.remoteDns
-                                    draftDirectDns = core.directDns
-                                    dnsEditorExpanded = true
-                                    onClearDnsFeedback()
-                                } else {
-                                    onApplyDnsPreset(preset)
-                                    draftRemoteDns = preset.remoteDoh
-                                    draftDirectDns = preset.directDns
-                                    dnsEditorExpanded = false
+                            selectedLabel = selectedDnsLabel,
+                            options = dnsOptions,
+                            onSelect = { key ->
+                                when (key) {
+                                    DNS_OPTION_AUTO -> {
+                                        dnsEditorExpanded = false
+                                        onSelectAutoDns()
+                                    }
+                                    DnsPreset.CUSTOM.key -> {
+                                        onMarkDnsManual()
+                                        draftRemoteDns = core.remoteDns
+                                        draftDirectDns = core.directDns
+                                        dnsEditorExpanded = true
+                                        onClearDnsFeedback()
+                                    }
+                                    else -> {
+                                        val preset = DnsPreset.entries.firstOrNull { it.key == key }
+                                        if (preset != null) {
+                                            onApplyDnsPreset(preset)
+                                            draftRemoteDns = preset.remoteDoh
+                                            draftDirectDns = preset.directDns
+                                            dnsEditorExpanded = false
+                                        }
+                                    }
                                 }
                             },
                             testTag = "dns_preset_dropdown",
                         )
 
-                        // Compact read-only summary when a preset is active and custom editor is collapsed
-                        if (!dnsEditorExpanded && activeDnsPreset != DnsPreset.CUSTOM) {
+                        val currentPhase = if (state.vpnState == VpnConnectionState.CONNECTED) {
+                            DnsTestPhase.TUNNEL
+                        } else {
+                            DnsTestPhase.DIRECT
+                        }
+                        val phaseCacheEntry = if (currentPhase == DnsTestPhase.TUNNEL) {
+                            state.dnsAutoCache.tunnel ?: state.dnsAutoCache.direct
+                        } else {
+                            state.dnsAutoCache.direct ?: state.dnsAutoCache.tunnel
+                        }
+
+                        // Compact read-only summary when a preset or Auto is active and custom editor is collapsed
+                        if (!dnsEditorExpanded && (isAutoDns || activeDnsPreset != DnsPreset.CUSTOM)) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = colors.surfaceElevated,
@@ -288,10 +334,49 @@ fun SettingsScreenFull(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
+                                    if (isAutoDns) {
+                                        val phaseLabel = if (phaseCacheEntry != null && phaseCacheEntry.timestamp > 0L) {
+                                            val lbl = if (phaseCacheEntry.phase == DnsTestPhase.TUNNEL) {
+                                                copy.dnsPhaseInTunnel
+                                            } else {
+                                                copy.dnsPhasePreVpn
+                                            }
+                                            "$lbl · ${shortTimeFmt.format(Date(phaseCacheEntry.timestamp))}"
+                                        } else {
+                                            copy.dnsAutoNotTested
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = GalaxyBlue.copy(alpha = 0.14f),
+                                            ) {
+                                                Text(
+                                                    text = "Auto · ${activeDnsPreset.label}",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = colors.accentBlue,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = phaseLabel,
+                                                fontFamily = FiraCodeFontFamily,
+                                                fontSize = 9.5.sp,
+                                                color = colors.textSecondary,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = "${copy.dnsDohPrefix}: ${core.remoteDns}",
+                                        fontFamily = FiraCodeFontFamily,
                                         fontSize = 10.5.sp,
                                         color = colors.textPrimary,
                                         maxLines = 1,
@@ -299,6 +384,7 @@ fun SettingsScreenFull(
                                     )
                                     Text(
                                         text = "${copy.dnsDirectPrefix}: ${core.directDns}",
+                                        fontFamily = FiraCodeFontFamily,
                                         fontSize = 10.5.sp,
                                         color = colors.textSecondary,
                                         maxLines = 1,
@@ -308,8 +394,205 @@ fun SettingsScreenFull(
                             }
                         }
 
+                        // Test DNS Stability button (adapts to Before VPN / In Tunnel)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = GalaxyBlue.copy(alpha = if (colors.isDark) 0.14f else 0.08f),
+                            border = BorderStroke(1.dp, GalaxyBlue.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !state.dnsTestRunning, onClick = onRunDnsStabilityTest)
+                                .testTag("test_dns_stability_button"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (state.dnsTestRunning) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = colors.accentBlue,
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.Speed,
+                                        contentDescription = null,
+                                        tint = colors.accentBlue,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        state.dnsTestRunning -> copy.dnsTestingBtn
+                                        currentPhase == DnsTestPhase.TUNNEL -> copy.dnsTestBtnInTunnel
+                                        else -> copy.dnsTestBtnPreVpn
+                                    },
+                                    color = colors.accentBlue,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        // Ranked DNS Stability Results List
+                        if (phaseCacheEntry != null && phaseCacheEntry.results.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dns_test_results_list"),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = (if (phaseCacheEntry.phase == DnsTestPhase.TUNNEL) {
+                                            copy.dnsPhaseInTunnelFull
+                                        } else {
+                                            copy.dnsPhasePreVpnFull
+                                        }).uppercase(),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (phaseCacheEntry.timestamp > 0L) {
+                                        Text(
+                                            text = shortTimeFmt.format(Date(phaseCacheEntry.timestamp)),
+                                            fontFamily = FiraCodeFontFamily,
+                                            fontSize = 9.5.sp,
+                                            color = colors.textSecondary,
+                                        )
+                                    }
+                                }
+
+                                phaseCacheEntry.results.forEachIndexed { idx, res ->
+                                    val isWinner = idx == 0 && res.okCount > 0
+                                    val isSelected = res.presetKey == activeDnsPreset.key
+                                    val (gradeText, gradeColor) = when (res.grade) {
+                                        DnsTestGrade.SMOOTH -> copy.dnsGradeSmooth to colors.accentEmerald
+                                        DnsTestGrade.STABLE -> copy.dnsGradeStable to colors.accentBlue
+                                        DnsTestGrade.UNSTABLE -> copy.dnsGradeUnstable to colors.accentAmber
+                                        DnsTestGrade.TIMEOUT -> copy.dnsGradeTimeout to colors.accentRose
+                                    }
+                                    val metrics = if (res.okCount > 0) {
+                                        "${res.avgMs} ms · ±${res.jitterMs} · ${res.okCount}/${res.total}"
+                                    } else {
+                                        "0/${res.total}"
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) {
+                                            GalaxyBlue.copy(alpha = if (colors.isDark) 0.12f else 0.07f)
+                                        } else {
+                                            colors.surfaceElevated.copy(alpha = if (colors.isDark) 0.6f else 0.85f)
+                                        },
+                                        border = BorderStroke(
+                                            width = 1.dp,
+                                            color = if (isSelected) GalaxyBlue.copy(alpha = 0.45f) else colors.border.copy(alpha = 0.7f),
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                dnsEditorExpanded = false
+                                                onSelectDnsFromTestResult(res.presetKey)
+                                            }
+                                            .testTag("dns_result_row_${res.presetKey.lowercase()}"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Text(
+                                                        text = res.label,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = colors.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (isWinner) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(5.dp))
+                                                                .background(colors.accentEmerald.copy(alpha = 0.15f))
+                                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = copy.dnsBestBadge,
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = colors.accentEmerald,
+                                                            )
+                                                        }
+                                                    }
+                                                    if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Check,
+                                                            contentDescription = null,
+                                                            tint = colors.accentBlue,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = metrics,
+                                                    fontFamily = FiraCodeFontFamily,
+                                                    fontSize = 10.sp,
+                                                    color = colors.textSecondary,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(gradeColor.copy(alpha = 0.12f))
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                                            ) {
+                                                Text(
+                                                    text = gradeText,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = gradeColor,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Collapsible Custom DNS Editor
-                        AnimatedVisibility(visible = dnsEditorExpanded || activeDnsPreset == DnsPreset.CUSTOM) {
+                        AnimatedVisibility(visible = dnsEditorExpanded || (!isAutoDns && activeDnsPreset == DnsPreset.CUSTOM)) {
                             val errField = state.dnsFeedback?.takeIf { it.isError }?.errorField
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 SettingsLabeledInput(

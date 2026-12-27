@@ -12,6 +12,7 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.DnsStabilityTester
 import com.example.data.GalaxyPreferences
 import com.example.data.GeoIpResolver
 import com.example.data.ServerFeedRepository
@@ -22,11 +23,15 @@ import com.example.model.AppThemeMode
 import com.example.model.BuilderProtocol
 import com.example.model.BuilderTransport
 import com.example.model.BypassMode
+import com.example.model.CUSTOM_GROUP_ID
 import com.example.model.ConnectionLogEntry
 import com.example.model.ConnectionMode
 import com.example.model.CoreSettings
+import com.example.model.DnsAutoCache
 import com.example.model.DnsFeedbackMessage
+import com.example.model.DnsMode
 import com.example.model.DnsPreset
+import com.example.model.DnsTestPhase
 import com.example.model.DomainStrategy
 import com.example.model.ExitIpState
 import com.example.model.ImportStatusMessage
@@ -34,8 +39,11 @@ import com.example.model.InstalledAppInfo
 import com.example.model.LogCategory
 import com.example.model.LogFilter
 import com.example.model.LogLevel
+import com.example.model.OFFICIAL_GROUP_ID
+import com.example.model.PingCacheEntry
 import com.example.model.ProtocolBuilderDraft
 import com.example.model.ServerGeoInfo
+import com.example.model.ServerGroup
 import com.example.model.ServerHealth
 import com.example.model.ServerNode
 import com.example.model.SplashStepInfo
@@ -91,10 +99,14 @@ data class GalaxyUiState(
     val coreVersion: String = "Xray Core",
     val servers: List<ServerNode> = emptyList(),
     val importedConfigs: List<ServerNode> = emptyList(),
+    val serverGroups: List<ServerGroup> = emptyList(),
+    val activeServerGroupId: String = OFFICIAL_GROUP_ID,
+    val importTargetGroupId: String = CUSTOM_GROUP_ID,
     val activeServerIndex: Int = 0,
     val isServerListExpanded: Boolean = true,
     val serverSearchQuery: String = "",
     val sortServersByPing: Boolean = false,
+    val pingAllInFlight: Boolean = false,
     val isUpdatingServers: Boolean = false,
     val serverUpdateStatus: String? = null,
     val serverUpdateTone: UpdateTone = UpdateTone.NORMAL,
@@ -105,6 +117,9 @@ data class GalaxyUiState(
     val builderExpandTrigger: Int = 0,
     // Settings & Split Tunnel state
     val coreSettings: CoreSettings = CoreSettings(),
+    val dnsMode: DnsMode = DnsMode.MANUAL,
+    val dnsAutoCache: DnsAutoCache = DnsAutoCache(),
+    val dnsTestRunning: Boolean = false,
     val dnsFeedback: DnsFeedbackMessage? = null,
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingApps: Boolean = false,
@@ -116,13 +131,24 @@ data class GalaxyUiState(
     val activeServer: ServerNode?
         get() = servers.getOrNull(activeServerIndex) ?: servers.firstOrNull()
 
+    fun serversInGroup(groupId: String): List<ServerNode> =
+        servers.filter { it.groupId == groupId }
+
+    fun groupDisplayName(groupId: String): String = when (groupId) {
+        OFFICIAL_GROUP_ID -> if (language == AppLanguage.MY) "မူရင်း" else "Official"
+        CUSTOM_GROUP_ID -> if (language == AppLanguage.MY) "ကိုယ်ပိုင်" else "Custom"
+        else -> serverGroups.firstOrNull { it.id == groupId }?.name
+            ?: if (language == AppLanguage.MY) "ကိုယ်ပိုင်" else "Custom"
+    }
+
     val filteredServers: List<ServerNode>
         get() {
+            val groupNodes = servers.filter { it.groupId == activeServerGroupId }
             val q = serverSearchQuery.trim().lowercase()
             val matched = if (q.isEmpty()) {
-                servers
+                groupNodes
             } else {
-                servers.filter { node ->
+                groupNodes.filter { node ->
                     node.name.lowercase().contains(q) ||
                         node.protocol.lowercase().contains(q) ||
                         node.location.lowercase().contains(q) ||
@@ -160,13 +186,28 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
     private val feedRepo = ServerFeedRepository(application)
     private val haptics = HapticFeedbackManager(application)
 
+    private val initialGroups = prefs.getServerGroups()
+    private val initialActiveGroup = prefs.getActiveGroupId().let { id ->
+        if (id == OFFICIAL_GROUP_ID || id == CUSTOM_GROUP_ID || initialGroups.any { it.id == id }) id
+        else OFFICIAL_GROUP_ID
+    }
+    private val initialDnsMode = prefs.getDnsMode()
+    private val initialDnsAutoCache = prefs.getDnsAutoCache()
+    private val pingCacheMap = prefs.getPingCache().toMutableMap()
+    private val pingAllCooldownByGroup = mutableMapOf<String, Long>()
+
     private val _uiState = MutableStateFlow(
         GalaxyUiState(
             language = prefs.getLanguage(),
             themeMode = prefs.getThemeMode(),
             fontSize = prefs.getFontSize(),
             coreSettings = prefs.getCoreSettings(),
-            importedConfigs = prefs.getImportedConfigs(),
+            importedConfigs = normalizeImportedConfigs(prefs.getImportedConfigs(), initialGroups),
+            serverGroups = initialGroups,
+            activeServerGroupId = initialActiveGroup,
+            importTargetGroupId = if (initialActiveGroup == OFFICIAL_GROUP_ID) CUSTOM_GROUP_ID else initialActiveGroup,
+            dnsMode = initialDnsMode,
+            dnsAutoCache = initialDnsAutoCache,
             isOnline = feedRepo.isNetworkConnected(),
         )
     )
@@ -178,6 +219,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
     private var exitIpJob: Job? = null
     private var orbHintJob: Job? = null
     private var dnsFeedbackJob: Job? = null
+    private var dnsTunnelCheckJob: Job? = null
     private var exitIpRequestToken: Long = 0L
 
     private val vpnIpcReceiver = object : BroadcastReceiver() {
@@ -210,8 +252,10 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     if (vpnState == VpnConnectionState.CONNECTED && prevState != VpnConnectionState.CONNECTED) {
                         checkRealExitIp(initialDelayMs = 650L)
+                        maybeRecheckTunnelDns()
                     } else if (vpnState == VpnConnectionState.DISCONNECTED && prevState != VpnConnectionState.DISCONNECTED) {
                         cancelExitIpCheck()
+                        dnsTunnelCheckJob?.cancel()
                     }
                 }
 
@@ -328,7 +372,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            val customNodes = prefs.getImportedConfigs()
+            val customNodes = normalizeImportedConfigs(prefs.getImportedConfigs(), _uiState.value.serverGroups)
             val fetchedNodes = if (online) {
                 val result = feedRepo.fetchRemoteServers(isStartup = true) { ratio ->
                     val progress = 0.28f + ratio * 0.37f
@@ -349,8 +393,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 null
             }
 
-            val effectiveRemote = fetchedNodes ?: prefs.getCachedRemoteServers()
-            val merged = applyGeoCache(effectiveRemote + customNodes)
+            val effectiveRemote = (fetchedNodes ?: prefs.getCachedRemoteServers())
+                .map { it.copy(groupId = OFFICIAL_GROUP_ID) }
+            val merged = applyPingCache(applyGeoCache(effectiveRemote + customNodes))
             val savedSelected = prefs.getSelectedConfig()
             val selectedIdx = merged.indexOfFirst { it.config == savedSelected }.takeIf { it >= 0 } ?: 0
 
@@ -418,58 +463,75 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            var checkedActiveIndex = -1
             if (online && merged.isNotEmpty()) {
-                checkedActiveIndex = selectedIdx
                 val activeNode = merged[selectedIdx]
-                _uiState.update {
-                    it.copy(
-                        startup = it.startup.copy(
-                            progress = 0.80f,
-                            statusTextMy = "ဆာဗာလိုင်း စစ်ဆေးနေသည်...",
-                            statusTextEn = "Checking node latency...",
-                            pingStep = SplashStepInfo(SplashStepStatus.ACTIVE, "Testing"),
-                        ),
-                    )
-                }
-
-                val pingRes = withTimeoutOrNull(1800L) {
-                    feedRepo.measureTcpLatency(activeNode, timeoutMs = 1700)
-                }
-
-                if (pingRes != null) {
-                    updateServerAt(selectedIdx) {
-                        it.copy(health = pingRes.health, pingMs = pingRes.pingMs)
-                    }
-                }
-
-                val pingDetail = when {
-                    pingRes != null && pingRes.pingMs > 0 -> "${pingRes.pingMs} ms"
-                    pingRes?.health == ServerHealth.OFFLINE -> "Timeout"
-                    else -> "Ready"
-                }
-                addLog(
-                    if (pingRes != null && pingRes.pingMs > 0) LogLevel.OK else LogLevel.WARN,
-                    LogCategory.NET,
-                    "Startup latency check [${activeNode.name}]: $pingDetail",
-                )
-
-                _uiState.update {
-                    it.copy(
-                        startup = it.startup.copy(
-                            progress = 0.96f,
-                            statusTextMy = "လိုင်းစစ်ဆေးပြီး ($pingDetail)",
-                            statusTextEn = "Node ready ($pingDetail)",
-                            pingStep = SplashStepInfo(
-                                if (pingRes != null && pingRes.pingMs > 0) {
-                                    SplashStepStatus.DONE
-                                } else {
-                                    SplashStepStatus.WARN
-                                },
-                                pingDetail,
+                val nowMs = System.currentTimeMillis()
+                val ageMs = if (activeNode.pingTestedAt > 0L) nowMs - activeNode.pingTestedAt else Long.MAX_VALUE
+                if (activeNode.pingMs > 0 && ageMs < STARTUP_ACTIVE_PING_TTL_MS) {
+                    val detail = "${activeNode.pingMs} ms (cached)"
+                    addLog(LogLevel.OK, LogCategory.NET, "Startup using cached latency [${activeNode.name}]: $detail")
+                    _uiState.update {
+                        it.copy(
+                            startup = it.startup.copy(
+                                progress = 0.96f,
+                                statusTextMy = "Cache လိုင်းအခြေအနေ အသင့်ရှိ (${activeNode.pingMs} ms)",
+                                statusTextEn = "Cached latency ready (${activeNode.pingMs} ms)",
+                                pingStep = SplashStepInfo(SplashStepStatus.DONE, "${activeNode.pingMs} ms"),
                             ),
-                        ),
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            startup = it.startup.copy(
+                                progress = 0.80f,
+                                statusTextMy = "ဆာဗာလိုင်း စစ်ဆေးနေသည်...",
+                                statusTextEn = "Checking node latency...",
+                                pingStep = SplashStepInfo(SplashStepStatus.ACTIVE, "Testing"),
+                            ),
+                        )
+                    }
+
+                    val pingRes = withTimeoutOrNull(1800L) {
+                        feedRepo.measureTcpLatency(activeNode, timeoutMs = 1700)
+                    }
+
+                    if (pingRes != null) {
+                        val testedAt = System.currentTimeMillis()
+                        savePingCacheEntry(activeNode, pingRes.pingMs, pingRes.health, testedAt)
+                        updateServerAt(selectedIdx) {
+                            it.copy(health = pingRes.health, pingMs = pingRes.pingMs, pingTestedAt = testedAt)
+                        }
+                    }
+
+                    val pingDetail = when {
+                        pingRes != null && pingRes.pingMs > 0 -> "${pingRes.pingMs} ms"
+                        pingRes?.health == ServerHealth.OFFLINE -> "Timeout"
+                        else -> "Ready"
+                    }
+                    addLog(
+                        if (pingRes != null && pingRes.pingMs > 0) LogLevel.OK else LogLevel.WARN,
+                        LogCategory.NET,
+                        "Startup latency check [${activeNode.name}]: $pingDetail",
                     )
+
+                    _uiState.update {
+                        it.copy(
+                            startup = it.startup.copy(
+                                progress = 0.96f,
+                                statusTextMy = "လိုင်းစစ်ဆေးပြီး ($pingDetail)",
+                                statusTextEn = "Node ready ($pingDetail)",
+                                pingStep = SplashStepInfo(
+                                    if (pingRes != null && pingRes.pingMs > 0) {
+                                        SplashStepStatus.DONE
+                                    } else {
+                                        SplashStepStatus.WARN
+                                    },
+                                    pingDetail,
+                                ),
+                            ),
+                        )
+                    }
                 }
             } else {
                 val skipDetail = if (!online) "Offline" else "No Node"
@@ -507,9 +569,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(startup = it.startup.copy(isVisible = false))
             }
 
-            if (syncSuccess && online) {
-                sweepServerHealth(skipIndex = checkedActiveIndex)
-            }
+            // Per-device ping cache protects Cloudflare Workers: no auto ping-all sweep on startup.
             if (online && _uiState.value.servers.isNotEmpty()) {
                 resolveAllServerLocations()
             }
@@ -579,52 +639,235 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(sortServersByPing = !it.sortServersByPing) }
     }
 
+    // === SERVER GROUPS ===
+
+    fun switchServerGroup(groupId: String) {
+        triggerHaptic(HapticStyle.LIGHT_TAP)
+        val safeId = groupId.ifBlank { OFFICIAL_GROUP_ID }
+        prefs.setActiveGroupId(safeId)
+        _uiState.update {
+            it.copy(
+                activeServerGroupId = safeId,
+                importTargetGroupId = if (safeId == OFFICIAL_GROUP_ID) CUSTOM_GROUP_ID else safeId,
+            )
+        }
+    }
+
+    fun setImportTargetGroup(groupId: String) {
+        val safeId = groupId.ifBlank { CUSTOM_GROUP_ID }
+        _uiState.update { it.copy(importTargetGroupId = safeId) }
+    }
+
+    fun navigateToImportForGroup(groupId: String) {
+        triggerHaptic(HapticStyle.LIGHT_TAP)
+        val safeId = if (groupId == OFFICIAL_GROUP_ID) CUSTOM_GROUP_ID else groupId
+        _uiState.update {
+            it.copy(
+                importTargetGroupId = safeId,
+                currentDestination = AppDestination.IMPORT,
+            )
+        }
+    }
+
+    fun createServerGroup(rawName: String): Pair<Boolean, String> {
+        val name = rawName.trim()
+        val isMy = _uiState.value.language == AppLanguage.MY
+        if (name.isEmpty()) {
+            return false to (if (isMy) "Group နာမည်လေး ရိုက်ထည့်ပါ။" else "Please enter a group name.")
+        }
+        val lower = name.lowercase()
+        val duplicate = lower == OFFICIAL_GROUP_ID ||
+            lower == CUSTOM_GROUP_ID ||
+            lower == "မူရင်း" ||
+            lower == "ကိုယ်ပိုင်" ||
+            _uiState.value.serverGroups.any { it.name.lowercase() == lower }
+        if (duplicate) {
+            return false to (if (isMy) "ဒီနာမည်နဲ့ Group ရှိပြီးသားဖြစ်နေပါတယ်။" else "A group with this name already exists.")
+        }
+        val newGroup = ServerGroup(id = "grp-${System.currentTimeMillis()}", name = name)
+        val updatedGroups = _uiState.value.serverGroups + newGroup
+        prefs.saveServerGroups(updatedGroups)
+        prefs.setActiveGroupId(newGroup.id)
+        _uiState.update {
+            it.copy(
+                serverGroups = updatedGroups,
+                activeServerGroupId = newGroup.id,
+                importTargetGroupId = newGroup.id,
+            )
+        }
+        triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        addLog(LogLevel.OK, LogCategory.SYS, "Created server group: $name")
+        return true to (if (isMy) "\"$name\" Group ဖန်တီးပြီးပါပြီ။" else "Created group \"$name\".")
+    }
+
+    fun deleteServerGroup(groupId: String): String? {
+        val currentGroups = _uiState.value.serverGroups
+        val target = currentGroups.firstOrNull { it.id == groupId } ?: return null
+        val updatedGroups = currentGroups.filterNot { it.id == groupId }
+        prefs.saveServerGroups(updatedGroups)
+
+        val updatedCustom = _uiState.value.importedConfigs.map { node ->
+            if (node.groupId == groupId) node.copy(groupId = CUSTOM_GROUP_ID) else node
+        }
+        prefs.saveImportedConfigs(updatedCustom)
+
+        val updatedServers = _uiState.value.servers.map { node ->
+            if (node.groupId == groupId) node.copy(groupId = CUSTOM_GROUP_ID) else node
+        }
+        val nextActive = if (_uiState.value.activeServerGroupId == groupId) {
+            if (updatedServers.any { it.groupId == CUSTOM_GROUP_ID }) CUSTOM_GROUP_ID else OFFICIAL_GROUP_ID
+        } else {
+            _uiState.value.activeServerGroupId
+        }
+        val nextTarget = if (_uiState.value.importTargetGroupId == groupId) CUSTOM_GROUP_ID else _uiState.value.importTargetGroupId
+        prefs.setActiveGroupId(nextActive)
+        _uiState.update {
+            it.copy(
+                serverGroups = updatedGroups,
+                importedConfigs = updatedCustom,
+                servers = updatedServers,
+                activeServerGroupId = nextActive,
+                importTargetGroupId = nextTarget,
+            )
+        }
+        triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        val isMy = _uiState.value.language == AppLanguage.MY
+        addLog(LogLevel.INFO, LogCategory.SYS, "Deleted server group: ${target.name}")
+        return if (isMy) {
+            "\"${target.name}\" ကို ဖျက်ပြီး Config များကို \"ကိုယ်ပိုင်\" Tab သို့ ရွှေ့ပြီးပါပြီ။"
+        } else {
+            "Deleted \"${target.name}\"; configs moved to Custom."
+        }
+    }
+
+    fun manualPingAllActiveGroup() {
+        if (_uiState.value.pingAllInFlight) return
+        val isMy = _uiState.value.language == AppLanguage.MY
+        if (!_uiState.value.isOnline) {
+            _uiState.update {
+                it.copy(
+                    serverUpdateTone = UpdateTone.ERROR,
+                    serverUpdateStatus = if (isMy) {
+                        "အင်တာနက်မရှိသေးလို့ Ping စစ်မရပါ"
+                    } else {
+                        "Cannot ping while offline"
+                    },
+                )
+            }
+            return
+        }
+        val groupId = _uiState.value.activeServerGroupId
+        val groupNodes = _uiState.value.serversInGroup(groupId)
+        if (groupNodes.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    serverUpdateTone = UpdateTone.ERROR,
+                    serverUpdateStatus = if (isMy) {
+                        "ဒီ Group ထဲမှာ ဆာဗာ မရှိသေးပါ"
+                    } else {
+                        "No servers in this group yet"
+                    },
+                )
+            }
+            return
+        }
+        val lastSweep = pingAllCooldownByGroup[groupId] ?: 0L
+        val remainingMs = PING_ALL_COOLDOWN_MS - (System.currentTimeMillis() - lastSweep)
+        if (remainingMs > 0L) {
+            val waitSec = ((remainingMs + 999L) / 1000L).toInt()
+            _uiState.update {
+                it.copy(
+                    serverUpdateTone = UpdateTone.NORMAL,
+                    serverUpdateStatus = if (isMy) {
+                        "ခဏစောင့်ပြီးမှ ထပ်စစ်ပါ (${waitSec}s)"
+                    } else {
+                        "Please wait ${waitSec}s before pinging again"
+                    },
+                )
+            }
+            return
+        }
+        triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        pingAllCooldownByGroup[groupId] = System.currentTimeMillis()
+        sweepServerHealth(targetGroupId = groupId)
+    }
+
     fun selectFastestServer() {
         triggerHaptic(HapticStyle.MEDIUM_CLICK)
-        val current = _uiState.value.servers
-        if (current.isEmpty()) {
-            notifyNoServerSelected()
-            return
-        }
-        val reachable = current
-            .mapIndexed { idx, node -> idx to node }
-            .filter { (_, node) ->
-                (node.health == ServerHealth.ONLINE || node.health == ServerHealth.SLOW) && node.pingMs > 0
+        viewModelScope.launch {
+            val state = _uiState.value
+            val isMy = state.language == AppLanguage.MY
+            val groupId = state.activeServerGroupId
+            val groupNodes = state.serversInGroup(groupId)
+            if (groupNodes.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        serverUpdateTone = UpdateTone.ERROR,
+                        serverUpdateStatus = if (isMy) {
+                            "ဒီ Group ထဲမှာ ဆာဗာ မရှိသေးပါ"
+                        } else {
+                            "No servers in this group yet"
+                        },
+                    )
+                }
+                return@launch
             }
-            .minByOrNull { (_, node) -> node.pingMs }
-
-        if (reachable == null) {
-            if (_uiState.value.isOnline) {
-                sweepServerHealth()
-            } else {
-                triggerOfflineBlockedFeedback()
+            val now = System.currentTimeMillis()
+            val hasFreshCached = groupNodes.any { node ->
+                node.pingMs > 0 &&
+                    (node.health == ServerHealth.ONLINE || node.health == ServerHealth.SLOW) &&
+                    node.pingTestedAt > 0L && (now - node.pingTestedAt) < FASTEST_CACHE_TTL_MS
             }
-            return
-        }
-        val (idx, best) = reachable
-        val wasConnected = _uiState.value.vpnState == VpnConnectionState.CONNECTED
-        val sameServer = _uiState.value.activeServer?.id == best.id
-        prefs.setSelectedConfig(best.config)
-        _uiState.update { state ->
-            state.copy(
-                activeServerIndex = idx,
-                vpnErrorMessage = null,
-                serverUpdateTone = UpdateTone.SUCCESS,
-                serverUpdateStatus = if (state.language == AppLanguage.MY) {
-                    "အမြန်ဆုံးရွေးပြီး: ${best.name} (${best.pingMs} ms)"
-                } else {
-                    "Fastest selected: ${best.name} (${best.pingMs} ms)"
-                },
-            )
-        }
-        addLog(LogLevel.OK, LogCategory.NET, "Fastest server selected: ${best.name} (${best.pingMs} ms).")
-        if (wasConnected && !sameServer) {
-            GalaxyTunnelVpnService.start(
-                getApplication(),
-                best.name,
-                best.config,
-                _uiState.value.coreSettings,
-            )
+            if (!hasFreshCached && state.isOnline) {
+                sweepServerHealthAndAwait(targetGroupId = groupId)
+            }
+            val latest = _uiState.value
+            val best = latest.serversInGroup(groupId)
+                .filter {
+                    (it.health == ServerHealth.ONLINE || it.health == ServerHealth.SLOW) && it.pingMs > 0
+                }
+                .minByOrNull { it.pingMs }
+            if (best == null) {
+                _uiState.update {
+                    it.copy(
+                        serverUpdateTone = UpdateTone.ERROR,
+                        serverUpdateStatus = if (isMy) {
+                            "Ping အမြန်ဆုံးဆာဗာ မတွေ့သေးပါ"
+                        } else {
+                            "No reachable server with ping yet"
+                        },
+                    )
+                }
+                return@launch
+            }
+            val idx = latest.servers.indexOfFirst { it.id == best.id }
+            if (idx == -1) return@launch
+            val wasConnected = latest.vpnState == VpnConnectionState.CONNECTED
+            val sameServer = latest.activeServer?.id == best.id
+            prefs.setSelectedConfig(best.config)
+            val ageHint = formatPingAgeShort(best.pingTestedAt, latest.language)
+            val suffix = if (ageHint.isNotEmpty()) " · $ageHint" else ""
+            _uiState.update { s ->
+                s.copy(
+                    activeServerIndex = idx,
+                    vpnErrorMessage = null,
+                    serverUpdateTone = UpdateTone.SUCCESS,
+                    serverUpdateStatus = if (s.language == AppLanguage.MY) {
+                        "အမြန်ဆုံးရွေးပြီး: ${best.name} (${best.pingMs} ms$suffix)"
+                    } else {
+                        "Fastest selected: ${best.name} (${best.pingMs} ms$suffix)"
+                    },
+                )
+            }
+            addLog(LogLevel.OK, LogCategory.NET, "Fastest server selected: ${best.name} (${best.pingMs} ms).")
+            if (wasConnected && !sameServer) {
+                GalaxyTunnelVpnService.start(
+                    getApplication(),
+                    best.name,
+                    best.config,
+                    _uiState.value.coreSettings,
+                )
+            }
         }
     }
 
@@ -778,7 +1021,8 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 prefs.saveCachedRemoteServers(remoteNodes)
                 val customNodes = _uiState.value.importedConfigs
                 val currentConfig = _uiState.value.activeServer?.config ?: prefs.getSelectedConfig()
-                val merged = applyGeoCache(remoteNodes + customNodes)
+                val officialNodes = remoteNodes.map { it.copy(groupId = OFFICIAL_GROUP_ID) }
+                val merged = applyPingCache(applyGeoCache(officialNodes + customNodes))
                 val newIdx = merged.indexOfFirst { it.config == currentConfig }.takeIf { it >= 0 } ?: 0
                 val nowStr = shortTimeFormatter.format(Date())
 
@@ -801,7 +1045,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     LogCategory.NET,
                     "Server feed synced (${remoteNodes.size} remote, ${customNodes.size} custom).",
                 )
-                sweepServerHealth()
+                // Manual Ping All protects Cloudflare Workers: no auto sweep after feed refresh.
                 resolveAllServerLocations()
             }.onFailure { err ->
                 _uiState.update { state ->
@@ -877,18 +1121,23 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
             val index = _uiState.value.servers.indexOfFirst { it.id == serverId }
             if (index == -1) return@launch
             val server = _uiState.value.servers[index]
+            val testedAt = System.currentTimeMillis()
 
             if (xrayDelayMs > 0L) {
                 val ms = xrayDelayMs.toInt()
                 val health = if (ms < 850) ServerHealth.ONLINE else ServerHealth.SLOW
-                updateServerAt(index) { it.copy(health = health, pingMs = ms) }
+                savePingCacheEntry(server, ms, health, testedAt)
+                updateServerAt(index) { it.copy(health = health, pingMs = ms, pingTestedAt = testedAt) }
                 addLog(LogLevel.OK, LogCategory.NET, "Xray Real Delay [$serverName]: $ms ms")
             } else if (xrayDelayMs == -1L) {
-                updateServerAt(index) { it.copy(health = ServerHealth.OFFLINE, pingMs = 0) }
+                savePingCacheEntry(server, 0, ServerHealth.OFFLINE, testedAt)
+                updateServerAt(index) { it.copy(health = ServerHealth.OFFLINE, pingMs = 0, pingTestedAt = testedAt) }
                 addLog(LogLevel.WARN, LogCategory.NET, "Xray Real Delay [$serverName]: Timeout / Offline")
             } else {
                 val tcpResult = feedRepo.measureTcpLatency(server)
-                updateServerAt(index) { it.copy(health = tcpResult.health, pingMs = tcpResult.pingMs) }
+                val ts = System.currentTimeMillis()
+                savePingCacheEntry(server, tcpResult.pingMs, tcpResult.health, ts)
+                updateServerAt(index) { it.copy(health = tcpResult.health, pingMs = tcpResult.pingMs, pingTestedAt = ts) }
                 addLog(
                     if (tcpResult.pingMs > 0) LogLevel.OK else LogLevel.WARN,
                     LogCategory.NET,
@@ -898,70 +1147,150 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun sweepServerHealth(skipIndex: Int = -1) {
+    private fun sweepServerHealth(targetGroupId: String? = null, skipIndex: Int = -1) {
         viewModelScope.launch {
-            val snapshot = _uiState.value.servers
-            if (snapshot.isEmpty()) return@launch
+            sweepServerHealthAndAwait(targetGroupId = targetGroupId, skipIndex = skipIndex)
+        }
+    }
 
-            val indicesToCheck = snapshot.indices.filter { idx ->
-                if (idx == skipIndex) {
-                    val existing = snapshot[idx].health
-                    existing == ServerHealth.UNKNOWN || existing == ServerHealth.CHECKING
+    private suspend fun sweepServerHealthAndAwait(targetGroupId: String? = null, skipIndex: Int = -1) {
+        if (_uiState.value.pingAllInFlight) return
+        val snapshot = _uiState.value.servers
+        if (snapshot.isEmpty()) return
+
+        val indicesToCheck = snapshot.indices.filter { idx ->
+            val node = snapshot[idx]
+            if (targetGroupId != null && node.groupId != targetGroupId) return@filter false
+            if (idx == skipIndex) {
+                val existing = node.health
+                existing == ServerHealth.UNKNOWN || existing == ServerHealth.CHECKING
+            } else {
+                true
+            }
+        }
+        if (indicesToCheck.isEmpty()) return
+
+        val groupCount = indicesToCheck.size
+        _uiState.update { state ->
+            val updated = state.servers.mapIndexed { idx, node ->
+                if (idx in indicesToCheck) {
+                    node.copy(health = ServerHealth.CHECKING, pingMs = 0)
                 } else {
-                    true
+                    node
                 }
             }
-            if (indicesToCheck.isEmpty()) return@launch
+            state.copy(
+                servers = updated,
+                pingAllInFlight = true,
+                serverUpdateTone = UpdateTone.NORMAL,
+                serverUpdateStatus = if (state.language == AppLanguage.MY) {
+                    "$groupCount ဆာဗာ၏ အခြေအနေကို စစ်ဆေးနေသည်..."
+                } else {
+                    "Checking health of $groupCount servers..."
+                },
+            )
+        }
 
-            _uiState.update { state ->
-                val updated = state.servers.mapIndexed { idx, node ->
-                    if (idx in indicesToCheck) {
-                        node.copy(health = ServerHealth.CHECKING, pingMs = 0)
-                    } else {
-                        node
-                    }
-                }
-                state.copy(
-                    servers = updated,
-                    serverUpdateTone = UpdateTone.NORMAL,
-                    serverUpdateStatus = if (state.language == AppLanguage.MY) {
-                        "${snapshot.size} ဆာဗာ၏ အခြေအနေကို စစ်ဆေးနေသည်..."
-                    } else {
-                        "Checking health of ${snapshot.size} servers..."
-                    },
-                )
-            }
-
+        try {
             indicesToCheck.chunked(2).forEach { batch ->
-                batch.map { idx ->
-                    async {
-                        val node = _uiState.value.servers.getOrNull(idx) ?: return@async
-                        val result = feedRepo.measureTcpLatency(node, timeoutMs = 1800)
-                        updateServerAt(idx) { it.copy(health = result.health, pingMs = result.pingMs) }
-                    }
-                }.awaitAll()
+                kotlinx.coroutines.coroutineScope {
+                    batch.map { idx ->
+                        async {
+                            val node = _uiState.value.servers.getOrNull(idx) ?: return@async
+                            val result = feedRepo.measureTcpLatency(node, timeoutMs = 1800)
+                            val ts = System.currentTimeMillis()
+                            savePingCacheEntry(node, result.pingMs, result.health, ts)
+                            updateServerAt(idx) {
+                                it.copy(health = result.health, pingMs = result.pingMs, pingTestedAt = ts)
+                            }
+                        }
+                    }.awaitAll()
+                }
             }
-
+        } finally {
             val latest = _uiState.value.servers
-            val healthyCount = latest.count {
+            val checkedNodes = indicesToCheck.mapNotNull { latest.getOrNull(it) }
+            val healthyCount = checkedNodes.count {
                 it.health == ServerHealth.ONLINE || it.health == ServerHealth.SLOW
             }
             _uiState.update { state ->
                 state.copy(
+                    pingAllInFlight = false,
                     serverUpdateTone = if (healthyCount > 0) UpdateTone.SUCCESS else UpdateTone.ERROR,
                     serverUpdateStatus = if (state.language == AppLanguage.MY) {
-                        "$healthyCount/${latest.size} ဆာဗာ အဆင်ပြေသည်"
+                        "$healthyCount/${checkedNodes.size} ဆာဗာ အဆင်ပြေသည်"
                     } else {
-                        "$healthyCount/${latest.size} servers healthy"
+                        "$healthyCount/${checkedNodes.size} servers healthy"
                     },
                 )
             }
             addLog(
                 if (healthyCount > 0) LogLevel.OK else LogLevel.WARN,
                 LogCategory.NET,
-                "Server health sweep complete: $healthyCount/${latest.size} reachable.",
+                "Server health sweep complete: $healthyCount/${checkedNodes.size} reachable.",
             )
         }
+    }
+
+    private fun normalizeImportedConfigs(
+        configs: List<ServerNode>,
+        groups: List<ServerGroup>,
+    ): List<ServerNode> {
+        val validIds = groups.map { it.id }.toSet()
+        var dirty = false
+        val normalized = configs.map { node ->
+            if (node.groupId != CUSTOM_GROUP_ID && node.groupId !in validIds) {
+                dirty = true
+                node.copy(groupId = CUSTOM_GROUP_ID)
+            } else {
+                node
+            }
+        }
+        if (dirty) prefs.saveImportedConfigs(normalized)
+        return normalized
+    }
+
+    private fun pingCacheKey(node: ServerNode): String {
+        val raw = node.config
+        var h = 2166136261L
+        for (ch in raw) {
+            h = h xor ch.code.toLong()
+            h = (h * 16777619L) and 0xFFFFFFFFL
+        }
+        return "p_${h.toString(36)}_${raw.length}"
+    }
+
+    private fun applyPingCache(nodes: List<ServerNode>): List<ServerNode> {
+        val now = System.currentTimeMillis()
+        return nodes.map { node ->
+            if (node.pingMs > 0 && node.pingTestedAt > 0L) return@map node
+            val entry = pingCacheMap[pingCacheKey(node)] ?: return@map node
+            if (entry.testedAt > 0L && now - entry.testedAt < GalaxyPreferences.PING_CACHE_TTL_MS) {
+                node.copy(pingMs = entry.pingMs, health = entry.health, pingTestedAt = entry.testedAt)
+            } else {
+                node
+            }
+        }
+    }
+
+    private fun savePingCacheEntry(node: ServerNode, pingMs: Int, health: ServerHealth, testedAt: Long) {
+        pingCacheMap[pingCacheKey(node)] = PingCacheEntry(
+            pingMs = pingMs,
+            health = health,
+            testedAt = testedAt,
+        )
+        prefs.savePingCache(pingCacheMap)
+    }
+
+    private fun formatPingAgeShort(ts: Long, language: AppLanguage): String {
+        if (ts <= 0L) return ""
+        val diffSec = ((System.currentTimeMillis() - ts) / 1000L).coerceAtLeast(0L)
+        if (diffSec < 60L) return if (language == AppLanguage.MY) "ယခု" else "now"
+        val min = diffSec / 60L
+        if (min < 60L) return "${min}m"
+        val hr = min / 60L
+        if (hr < 24L) return "${hr}h"
+        return "${hr / 24L}d"
     }
 
     private fun updateServerAt(index: Int, transform: (ServerNode) -> ServerNode) {
@@ -1148,6 +1477,12 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val currentCustom = _uiState.value.importedConfigs.toMutableList()
+        val rawTargetGroup = _uiState.value.importTargetGroupId
+        val targetGroupId = if (
+            rawTargetGroup == CUSTOM_GROUP_ID ||
+            _uiState.value.serverGroups.any { it.id == rawTargetGroup }
+        ) rawTargetGroup else CUSTOM_GROUP_ID
+        val targetGroupName = _uiState.value.groupDisplayName(targetGroupId)
         var addedCount = 0
         extracted.forEach { uri ->
             if (currentCustom.any { it.config == uri }) return@forEach
@@ -1173,6 +1508,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     pingMs = 0,
                     health = ServerHealth.UNKNOWN,
                     isCustom = true,
+                    groupId = targetGroupId,
                 )
             )
             addedCount++
@@ -1188,8 +1524,9 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         prefs.saveImportedConfigs(currentCustom)
+        prefs.setActiveGroupId(targetGroupId)
         val remoteOnly = _uiState.value.servers.filterNot { it.isCustom }
-        val merged = remoteOnly + currentCustom
+        val merged = applyPingCache(remoteOnly + currentCustom)
         val selectedConfig = _uiState.value.activeServer?.config ?: prefs.getSelectedConfig()
         val activeIdx = merged.indexOfFirst { it.config == selectedConfig }.takeIf { it >= 0 } ?: 0
 
@@ -1199,14 +1536,16 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 importedConfigs = currentCustom,
                 servers = merged,
                 activeServerIndex = activeIdx,
+                activeServerGroupId = targetGroupId,
+                importTargetGroupId = targetGroupId,
             )
         }
         setImportStatus(
-            my = "Config $addedCount ခု အောင်မြင်စွာ ထည့်သွင်းပြီးပါပြီ။",
-            en = "$addedCount config(s) added successfully.",
+            my = "Config $addedCount ခုကို \"$targetGroupName\" Group ထဲ သိမ်းပြီးပါပြီ။",
+            en = "$addedCount config(s) added to \"$targetGroupName\".",
             isError = false,
         )
-        addLog(LogLevel.OK, LogCategory.SYS, "Imported $addedCount custom config(s).")
+        addLog(LogLevel.OK, LogCategory.SYS, "Imported $addedCount custom config(s) into [$targetGroupName].")
         if (_uiState.value.isOnline) {
             resolveAllServerLocations()
         }
@@ -1306,11 +1645,146 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
     fun applyDnsPreset(preset: DnsPreset) {
         triggerHaptic(HapticStyle.LIGHT_TAP)
         clearDnsFeedback()
+        prefs.setDnsMode(DnsMode.MANUAL)
+        _uiState.update { it.copy(dnsMode = DnsMode.MANUAL) }
         if (preset == DnsPreset.CUSTOM) return
         updateCoreSettings("DNS preset applied: ${preset.label}.") {
             it.copy(remoteDns = preset.remoteDoh, directDns = preset.directDns)
         }
         showDnsSavedFeedback(preset.label)
+    }
+
+    fun selectAutoDns() {
+        triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        clearDnsFeedback()
+        prefs.setDnsMode(DnsMode.AUTO)
+        _uiState.update { it.copy(dnsMode = DnsMode.AUTO) }
+        runDnsStabilityTest(isManual = true)
+    }
+
+    fun selectDnsFromTestResult(presetKey: String) {
+        val preset = DnsPreset.entries.firstOrNull { it.key == presetKey && it != DnsPreset.CUSTOM } ?: return
+        applyDnsPreset(preset)
+    }
+
+    fun markDnsManualMode() {
+        if (_uiState.value.dnsMode != DnsMode.MANUAL) {
+            prefs.setDnsMode(DnsMode.MANUAL)
+            _uiState.update { it.copy(dnsMode = DnsMode.MANUAL) }
+        }
+    }
+
+    private fun maybeRecheckTunnelDns() {
+        if (_uiState.value.dnsMode != DnsMode.AUTO) return
+        val lastTunnel = _uiState.value.dnsAutoCache.tunnel
+        val ageMs = if (lastTunnel != null) System.currentTimeMillis() - lastTunnel.timestamp else Long.MAX_VALUE
+        if (ageMs < DNS_TUNNEL_RECHECK_MS) return
+        dnsTunnelCheckJob?.cancel()
+        dnsTunnelCheckJob = viewModelScope.launch {
+            delay(950L)
+            if (_uiState.value.vpnState == VpnConnectionState.CONNECTED && _uiState.value.dnsMode == DnsMode.AUTO) {
+                runDnsStabilityTest(isManual = false)
+            }
+        }
+    }
+
+    fun runDnsStabilityTest(isManual: Boolean = false) {
+        if (_uiState.value.dnsTestRunning) return
+        val isMy = _uiState.value.language == AppLanguage.MY
+        if (!_uiState.value.isOnline) {
+            if (isManual) {
+                _uiState.update {
+                    it.copy(
+                        dnsFeedback = DnsFeedbackMessage(
+                            message = if (isMy) {
+                                "အင်တာနက်မရှိသေးလို့ DNS စစ်ဆေးလို့ မရသေးပါ။"
+                            } else {
+                                "Cannot test DNS while device is offline."
+                            },
+                            isError = true,
+                        ),
+                    )
+                }
+            }
+            return
+        }
+        if (isManual) triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        val inTunnel = _uiState.value.vpnState == VpnConnectionState.CONNECTED
+        val phaseLabel = if (inTunnel) "tunnel" else "direct"
+        _uiState.update { it.copy(dnsTestRunning = true) }
+
+        viewModelScope.launch {
+            try {
+                val entry = DnsStabilityTester.runTest(inTunnel = inTunnel)
+                val updatedCache = if (entry.phase == DnsTestPhase.TUNNEL) {
+                    _uiState.value.dnsAutoCache.copy(tunnel = entry)
+                } else {
+                    _uiState.value.dnsAutoCache.copy(direct = entry)
+                }
+                prefs.saveDnsAutoCache(updatedCache)
+                _uiState.update { it.copy(dnsAutoCache = updatedCache) }
+
+                val winner = entry.results.firstOrNull { it.okCount > 0 }
+                val winnerPreset = winner?.let { w ->
+                    DnsPreset.entries.firstOrNull { it.key == w.presetKey && it != DnsPreset.CUSTOM }
+                }
+
+                if (_uiState.value.dnsMode == DnsMode.AUTO && winner != null && winnerPreset != null) {
+                    val prevRemote = _uiState.value.coreSettings.remoteDns
+                    updateCoreSettings("Auto DNS ($phaseLabel) selected ${winner.label} (${winner.avgMs}ms, jitter ±${winner.jitterMs}ms, ${winner.okCount}/${winner.total}).") {
+                        it.copy(remoteDns = winnerPreset.remoteDoh, directDns = winnerPreset.directDns)
+                    }
+                    val connected = _uiState.value.vpnState == VpnConnectionState.CONNECTED
+                    val text = if (connected && prevRemote != winnerPreset.remoteDoh) {
+                        if (isMy) {
+                            "အတည်ငြိမ်ဆုံး ${winner.label} (${winner.avgMs} ms, ±${winner.jitterMs}) ကို ရွေးပြီးပါပြီ · ပြောင်းသုံးရန် VPN ပြန်ချိတ်ပါ"
+                        } else {
+                            "Auto picked ${winner.label} (${winner.avgMs} ms, ±${winner.jitterMs}) · Reconnect VPN to apply"
+                        }
+                    } else {
+                        if (isMy) {
+                            "Auto: ${winner.label} (${winner.avgMs} ms · ±${winner.jitterMs} ms) ကို သိမ်းပြီးပါပြီ"
+                        } else {
+                            "Auto picked ${winner.label} (${winner.avgMs} ms · ±${winner.jitterMs} ms)"
+                        }
+                    }
+                    showDnsCustomFeedback(text, isError = false)
+                } else if (isManual) {
+                    if (winner != null) {
+                        val text = if (isMy) {
+                            "စစ်ဆေးပြီးပါပြီ · အတည်ငြိမ်ဆုံးမှာ ${winner.label} (${winner.avgMs} ms, ±${winner.jitterMs})"
+                        } else {
+                            "Test complete · Most stable: ${winner.label} (${winner.avgMs} ms, ±${winner.jitterMs})"
+                        }
+                        showDnsCustomFeedback(text, isError = false)
+                    } else {
+                        val text = if (isMy) {
+                            "DNS အားလုံး Timeout ဖြစ်နေပါသည် · လိုင်းကို ပြန်စစ်ပါ။"
+                        } else {
+                            "All DNS resolvers timed out. Check your connection."
+                        }
+                        showDnsCustomFeedback(text, isError = true)
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(dnsTestRunning = false) }
+            }
+        }
+    }
+
+    private fun showDnsCustomFeedback(message: String, isError: Boolean) {
+        dnsFeedbackJob?.cancel()
+        _uiState.update {
+            it.copy(dnsFeedback = DnsFeedbackMessage(message = message, isError = isError, errorField = null))
+        }
+        if (!isError) {
+            dnsFeedbackJob = viewModelScope.launch {
+                delay(4200L)
+                _uiState.update { state ->
+                    if (state.dnsFeedback?.isError == false) state.copy(dnsFeedback = null) else state
+                }
+            }
+        }
     }
 
     fun clearDnsFeedback() {
@@ -1360,6 +1834,8 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val normalizedDirect = ipParts.joinToString(", ")
+        prefs.setDnsMode(DnsMode.MANUAL)
+        _uiState.update { it.copy(dnsMode = DnsMode.MANUAL) }
         updateCoreSettings("DNS settings updated (DoH: $remote).") {
             it.copy(remoteDns = remote, directDns = normalizedDirect)
         }
@@ -1546,5 +2022,10 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         private const val MAX_LOGS = 60
+        const val STARTUP_ACTIVE_PING_TTL_MS = 10L * 60L * 1000L
+        const val FASTEST_CACHE_TTL_MS = 15L * 60L * 1000L
+        const val PING_STALE_MS = 30L * 60L * 1000L
+        const val PING_ALL_COOLDOWN_MS = 30L * 1000L
+        const val DNS_TUNNEL_RECHECK_MS = 10L * 60L * 1000L
     }
 }

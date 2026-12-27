@@ -92,6 +92,20 @@ data class DnsFeedbackMessage(
     val errorField: String? = null,
 )
 
+const val OFFICIAL_GROUP_ID = "official"
+const val CUSTOM_GROUP_ID = "custom"
+
+data class ServerGroup(
+    val id: String,
+    val name: String,
+)
+
+data class PingCacheEntry(
+    val pingMs: Int = 0,
+    val health: ServerHealth = ServerHealth.UNKNOWN,
+    val testedAt: Long = 0L,
+)
+
 data class ServerNode(
     val id: String,
     val name: String,
@@ -102,6 +116,8 @@ data class ServerNode(
     val pingMs: Int = 0,
     val health: ServerHealth = ServerHealth.UNKNOWN,
     val isCustom: Boolean = false,
+    val groupId: String = OFFICIAL_GROUP_ID,
+    val pingTestedAt: Long = 0L,
     val geo: ServerGeoInfo? = null,
 )
 
@@ -234,6 +250,64 @@ enum class DnsPreset(
         }
     }
 }
+
+enum class DnsMode(val key: String) {
+    MANUAL("MANUAL"),
+    AUTO("AUTO"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): DnsMode =
+            if (key == AUTO.key) AUTO else MANUAL
+    }
+}
+
+enum class DnsTestPhase(val key: String) {
+    DIRECT("direct"),
+    TUNNEL("tunnel"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): DnsTestPhase =
+            if (key == TUNNEL.key) TUNNEL else DIRECT
+    }
+}
+
+enum class DnsTestGrade(val key: String) {
+    SMOOTH("smooth"),
+    STABLE("stable"),
+    UNSTABLE("unstable"),
+    TIMEOUT("timeout"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): DnsTestGrade =
+            entries.firstOrNull { it.key == key } ?: STABLE
+    }
+}
+
+data class DnsResolverResult(
+    val presetKey: String,
+    val label: String,
+    val okCount: Int,
+    val total: Int,
+    val avgMs: Int,
+    val jitterMs: Int,
+    val score: Int,
+    val grade: DnsTestGrade,
+)
+
+data class DnsTestCacheEntry(
+    val phase: DnsTestPhase,
+    val timestamp: Long,
+    val winnerPresetKey: String?,
+    val results: List<DnsResolverResult>,
+)
+
+data class DnsAutoCache(
+    val direct: DnsTestCacheEntry? = null,
+    val tunnel: DnsTestCacheEntry? = null,
+)
 
 enum class SplitTunnelMode(val key: String) {
     BYPASS_SELECTED("BYPASS_SELECTED"),

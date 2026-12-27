@@ -15,6 +15,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +25,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
@@ -36,10 +40,12 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +56,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,12 +75,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.i18n.GalaxyCopy
+import com.example.model.CUSTOM_GROUP_ID
 import com.example.model.ExitIpState
+import com.example.model.OFFICIAL_GROUP_ID
 import com.example.model.ServerNode
 import com.example.model.UpdateTone
 import com.example.model.VpnConnectionState
 import com.example.ui.components.GalaxyCompactTextField
 import com.example.ui.components.LiquidGlassPowerOrb
+import com.example.ui.components.ServerGroupManagerDialog
 import com.example.ui.components.UnifiedServerRow
 import com.example.ui.theme.FiraCodeFontFamily
 import com.example.ui.theme.GalaxyBlue
@@ -90,14 +102,20 @@ fun ServersScreen(
     onManualUpdate: () -> Unit,
     onRetryInternet: () -> Unit,
     onRefreshExitIp: () -> Unit,
+    onPingAll: () -> Unit,
     onSelectFastest: () -> Unit,
     onToggleSortByPing: () -> Unit,
     onToggleServerList: () -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectServer: (ServerNode) -> Unit,
     onPingServer: (ServerNode) -> Unit,
+    onSwitchGroup: (String) -> Unit,
+    onCreateGroup: (String) -> Pair<Boolean, String>,
+    onDeleteGroup: (String) -> String?,
+    onNavigateToImportForGroup: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showGroupManager by remember { mutableStateOf(false) }
     val colors = GalaxyTheme.colors
     val filtered = state.filteredServers
 
@@ -214,7 +232,7 @@ fun ServersScreen(
             }
         }
 
-        // Section 2: Unified Grouped Server List Card (Header + Search/Update Toolbar + Divided Rows)
+        // Section 2: Unified Grouped Server List Card (Header + Group Tabs + Search/Update Toolbar + Divided Rows)
         item(key = "unified_server_card") {
             UnifiedServerListCard(
                 state = state,
@@ -223,16 +241,31 @@ fun ServersScreen(
                 onToggleExpand = onToggleServerList,
                 onSearchChange = onSearchChange,
                 onManualUpdate = onManualUpdate,
+                onPingAll = onPingAll,
                 onSelectFastest = onSelectFastest,
                 onToggleSortByPing = onToggleSortByPing,
                 onSelectServer = onSelectServer,
                 onPingServer = onPingServer,
+                onSwitchGroup = onSwitchGroup,
+                onOpenGroupManager = { showGroupManager = true },
+                onImportForActiveGroup = { onNavigateToImportForGroup(state.activeServerGroupId) },
             )
         }
 
         item(key = "bottom_spacer") {
             Spacer(modifier = Modifier.height(10.dp))
         }
+    }
+
+    if (showGroupManager) {
+        ServerGroupManagerDialog(
+            state = state,
+            copy = copy,
+            onCreateGroup = onCreateGroup,
+            onDeleteGroup = onDeleteGroup,
+            onAddConfigsForGroup = onNavigateToImportForGroup,
+            onDismiss = { showGroupManager = false },
+        )
     }
 }
 
@@ -260,6 +293,9 @@ private fun VpnConnectionHudCard(
     } else {
         buildList {
             add(active.protocol.uppercase())
+            if (active.groupId != OFFICIAL_GROUP_ID) {
+                add(state.groupDisplayName(active.groupId))
+            }
             if (active.pingMs > 0) add("${active.pingMs} ms")
         }.joinToString(" · ")
     }
@@ -541,10 +577,14 @@ private fun UnifiedServerListCard(
     onToggleExpand: () -> Unit,
     onSearchChange: (String) -> Unit,
     onManualUpdate: () -> Unit,
+    onPingAll: () -> Unit,
     onSelectFastest: () -> Unit,
     onToggleSortByPing: () -> Unit,
     onSelectServer: (ServerNode) -> Unit,
     onPingServer: (ServerNode) -> Unit,
+    onSwitchGroup: (String) -> Unit,
+    onOpenGroupManager: () -> Unit,
+    onImportForActiveGroup: () -> Unit,
 ) {
     val colors = GalaxyTheme.colors
     val chevronRotation by animateFloatAsState(
@@ -637,7 +677,17 @@ private fun UnifiedServerListCard(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider(color = colors.border.copy(alpha = 0.7f))
 
-                    // Inner Search + Blue Update Toolbar + Fastest / Sort Row
+                    // v2rayNG-style Server Group Tabs + Manage "+" button
+                    ServerGroupTabsRow(
+                        state = state,
+                        copy = copy,
+                        onSwitchGroup = onSwitchGroup,
+                        onOpenGroupManager = onOpenGroupManager,
+                    )
+
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.55f))
+
+                    // Inner Search + Blue Update Toolbar + Ping All / Fastest / Sort Row
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -707,23 +757,76 @@ private fun UnifiedServerListCard(
                             }
                         }
 
-                        // Fastest Server & Sort by Ping Row
+                        // Ping All, Fastest Server & Sort by Ping Row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            // Ping All button (per-group manual sweep with 30s cooldown)
+                            val pinging = state.pingAllInFlight
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (pinging) {
+                                    GalaxyBlue.copy(alpha = if (colors.isDark) 0.14f else 0.08f)
+                                } else {
+                                    colors.bgSecondary
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (pinging) GalaxyBlue.copy(alpha = 0.45f) else colors.border,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = !pinging, onClick = onPingAll)
+                                    .testTag("ping_all_button"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (pinging) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 2.dp,
+                                            color = colors.accentBlue,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Filled.Speed,
+                                            contentDescription = null,
+                                            tint = colors.accentBlue,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Text(
+                                        text = if (pinging) copy.pingingAllBtn else copy.pingAllBtn,
+                                        color = if (pinging) colors.accentBlue else colors.textPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            // Fastest Server button
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = GalaxyEmerald.copy(alpha = if (colors.isDark) 0.12f else 0.09f),
                                 border = BorderStroke(1.dp, GalaxyEmerald.copy(alpha = 0.35f)),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onSelectFastest)
+                                    .clickable(enabled = !pinging, onClick = onSelectFastest)
                                     .testTag("fastest_server_button"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.5.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -733,11 +836,11 @@ private fun UnifiedServerListCard(
                                         tint = colors.accentEmerald,
                                         modifier = Modifier.size(14.dp),
                                     )
-                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Spacer(modifier = Modifier.size(3.dp))
                                     Text(
                                         text = copy.fastestBtn,
                                         color = colors.accentEmerald,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -745,6 +848,7 @@ private fun UnifiedServerListCard(
                                 }
                             }
 
+                            // Sort button
                             val sortActive = state.sortServersByPing
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -759,12 +863,13 @@ private fun UnifiedServerListCard(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(onClick = onToggleSortByPing)
                                     .testTag("sort_ping_button"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.5.dp),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -774,11 +879,11 @@ private fun UnifiedServerListCard(
                                         tint = if (sortActive) colors.accentBlue else colors.textSecondary,
                                         modifier = Modifier.size(14.dp),
                                     )
-                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Spacer(modifier = Modifier.size(3.dp))
                                     Text(
                                         text = if (sortActive) copy.sortByPing else copy.sortDefault,
                                         color = if (sortActive) colors.accentBlue else colors.textPrimary,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -792,15 +897,52 @@ private fun UnifiedServerListCard(
 
                     // Divided Server Rows inside the unified card
                     if (filtered.isEmpty()) {
-                        Text(
-                            text = copy.noServersEmpty,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center,
+                        val isOfficial = state.activeServerGroupId == OFFICIAL_GROUP_ID
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 28.dp),
-                        )
+                                .padding(horizontal = 16.dp, vertical = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = if (isOfficial) copy.noServersEmpty else copy.groupEmptyLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                textAlign = TextAlign.Center,
+                            )
+                            if (!isOfficial) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = GalaxyBlue.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, GalaxyBlue.copy(alpha = 0.35f)),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onImportForActiveGroup)
+                                        .testTag("empty_group_import_cta"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Add,
+                                            contentDescription = null,
+                                            tint = colors.accentBlue,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Text(
+                                            text = copy.groupEmptyImportCta,
+                                            color = colors.accentBlue,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     } else {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             filtered.forEachIndexed { idx, server ->
@@ -826,6 +968,102 @@ private fun UnifiedServerListCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerGroupTabsRow(
+    state: GalaxyUiState,
+    copy: GalaxyCopy,
+    onSwitchGroup: (String) -> Unit,
+    onOpenGroupManager: () -> Unit,
+) {
+    val colors = GalaxyTheme.colors
+    val officialCount = state.serversInGroup(OFFICIAL_GROUP_ID).size
+    val customCount = state.serversInGroup(CUSTOM_GROUP_ID).size
+    val visibleTabs = buildList {
+        add(Triple(OFFICIAL_GROUP_ID, copy.groupOfficial, officialCount))
+        if (customCount > 0 || state.activeServerGroupId == CUSTOM_GROUP_ID) {
+            add(Triple(CUSTOM_GROUP_ID, copy.groupCustom, customCount))
+        }
+        state.serverGroups.forEach { g ->
+            add(Triple(g.id, g.name, state.serversInGroup(g.id).size))
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        visibleTabs.forEach { (id, label, count) ->
+            val selected = state.activeServerGroupId == id
+            Surface(
+                shape = RoundedCornerShape(11.dp),
+                color = if (selected) {
+                    GalaxyBlue.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
+                } else {
+                    colors.surfaceElevated.copy(alpha = if (colors.isDark) 0.65f else 0.9f)
+                },
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (selected) GalaxyBlue.copy(alpha = 0.45f) else colors.border.copy(alpha = 0.8f),
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .clickable { onSwitchGroup(id) }
+                    .testTag("server_group_tab_$id"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) colors.accentBlue else colors.textSecondary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = count.toString(),
+                        fontFamily = FiraCodeFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = (if (selected) colors.accentBlue else colors.textSecondary).copy(alpha = 0.72f),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        // Add / Manage Server Groups button
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .clickable(onClick = onOpenGroupManager)
+                .testTag("manage_server_groups_button"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = copy.groupManageTitle,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }

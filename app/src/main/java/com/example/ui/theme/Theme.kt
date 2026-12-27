@@ -122,6 +122,7 @@ private val GalaxyLightColorScheme = lightColorScheme(
 fun GalaxyTunnelTheme(
     darkTheme: Boolean = true,
     fontScale: Float = 1f,
+    isMyanmar: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) GalaxyDarkColorScheme else GalaxyLightColorScheme
@@ -138,7 +139,7 @@ fun GalaxyTunnelTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = createGalaxyTypography(1f),
+            typography = createGalaxyTypography(scale = 1f, isMyanmar = isMyanmar),
             content = content,
         )
     }
