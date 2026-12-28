@@ -315,8 +315,6 @@ fun GalaxyTunnelApp(
                                 onSetBypassMode = viewModel::setBypassMode,
                                 onApplyDnsPreset = viewModel::applyDnsPreset,
                                 onSelectAutoDns = viewModel::selectAutoDns,
-                                onRunDnsStabilityTest = { viewModel.runDnsStabilityTest(isManual = true) },
-                                onSelectDnsFromTestResult = viewModel::selectDnsFromTestResult,
                                 onMarkDnsManual = viewModel::markDnsManualMode,
                                 onSaveDns = viewModel::validateAndSaveDns,
                                 onClearDnsFeedback = viewModel::clearDnsFeedback,
@@ -452,9 +450,9 @@ private fun LanguageTogglePill(
         Text(
             text = label,
             color = if (selected) colors.textPrimary else colors.textSecondary,
-            fontSize = 10.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
         )
     }
 }
@@ -651,7 +649,7 @@ private fun SidebarNavItem(
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) activeBg else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 12.dp),
+            .padding(vertical = 9.dp, horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -668,7 +666,7 @@ private fun SidebarNavItem(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(18.dp),
         )
         Text(
             text = label,
@@ -736,19 +734,20 @@ private fun GalaxyBottomNavBar(
                             .clip(RoundedCornerShape(10.dp))
                             .background(pillBg)
                             .clickable { onSelect(dest) }
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
                             tint = tint,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(19.dp),
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = label,
                             color = tint,
-                            fontSize = 9.5.sp,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                         )

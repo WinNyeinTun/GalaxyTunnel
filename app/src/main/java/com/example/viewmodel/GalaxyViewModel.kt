@@ -42,7 +42,6 @@ import com.example.model.LogLevel
 import com.example.model.OFFICIAL_GROUP_ID
 import com.example.model.PingCacheEntry
 import com.example.model.ProtocolBuilderDraft
-import com.example.model.ServerGeoInfo
 import com.example.model.ServerGroup
 import com.example.model.ServerHealth
 import com.example.model.ServerNode
@@ -1660,11 +1659,6 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         prefs.setDnsMode(DnsMode.AUTO)
         _uiState.update { it.copy(dnsMode = DnsMode.AUTO) }
         runDnsStabilityTest(isManual = true)
-    }
-
-    fun selectDnsFromTestResult(presetKey: String) {
-        val preset = DnsPreset.entries.firstOrNull { it.key == presetKey && it != DnsPreset.CUSTOM } ?: return
-        applyDnsPreset(preset)
     }
 
     fun markDnsManualMode() {

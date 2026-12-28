@@ -13,9 +13,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -310,7 +312,7 @@ private fun VpnConnectionHudCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(horizontal = 16.dp, vertical = 13.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -321,9 +323,9 @@ private fun VpnConnectionHudCard(
                 letterSpacing = 0.3.sp,
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Liquid Glass Swirling VPN Power Orb (112dp crystal dome)
+            // Liquid Glass Swirling VPN Power Orb (96dp crystal dome)
             LiquidGlassPowerOrb(
                 vpnState = state.vpnState,
                 statusLabel = statusLabel,
@@ -332,7 +334,7 @@ private fun VpnConnectionHudCard(
                 onClick = onPowerClick,
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Selected Server Summary
             Text(
@@ -387,7 +389,7 @@ private fun VpnConnectionHudCard(
                     color = GalaxyEmerald.copy(alpha = if (colors.isDark) 0.10f else 0.08f),
                     border = BorderStroke(1.dp, GalaxyEmerald.copy(alpha = 0.25f)),
                     modifier = Modifier
-                        .padding(top = 10.dp)
+                        .padding(top = 8.dp)
                         .fillMaxWidth()
                         .testTag("exit_ip_bar"),
                 ) {
@@ -493,14 +495,14 @@ private fun VpnConnectionHudCard(
                     color = if (colors.isDark) Color.White.copy(alpha = 0.03f) else Color(0xFFFAFAF9),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp)
+                        .padding(top = 10.dp)
                         .testTag("vpn_telemetry_bar"),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 11.dp),
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -531,15 +533,18 @@ private fun VpnConnectionHudCard(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = copy.sessionDataLabel,
-                                fontSize = 10.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -551,11 +556,12 @@ private fun VpnConnectionHudCard(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textPrimary,
+                                    maxLines = 1,
                                 )
                                 Text(
                                     text = "(↓ ${formatBytes(state.sessionDlBytes)} · ↑ ${formatBytes(state.sessionUlBytes)})",
                                     fontFamily = FiraCodeFontFamily,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 10.sp,
                                     color = colors.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -777,13 +783,13 @@ private fun UnifiedServerListCard(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(enabled = !pinging, onClick = onPingAll)
                                     .testTag("ping_all_button"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -806,6 +812,7 @@ private fun UnifiedServerListCard(
                                         text = if (pinging) copy.pingingAllBtn else copy.pingAllBtn,
                                         color = if (pinging) colors.accentBlue else colors.textPrimary,
                                         fontSize = 11.sp,
+                                        lineHeight = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -820,13 +827,13 @@ private fun UnifiedServerListCard(
                                 border = BorderStroke(1.dp, GalaxyEmerald.copy(alpha = 0.35f)),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(enabled = !pinging, onClick = onSelectFastest)
                                     .testTag("fastest_server_button"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -841,6 +848,7 @@ private fun UnifiedServerListCard(
                                         text = copy.fastestBtn,
                                         color = colors.accentEmerald,
                                         fontSize = 11.sp,
+                                        lineHeight = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -863,13 +871,13 @@ private fun UnifiedServerListCard(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(onClick = onToggleSortByPing)
                                     .testTag("sort_ping_button"),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -884,6 +892,7 @@ private fun UnifiedServerListCard(
                                         text = if (sortActive) copy.sortByPing else copy.sortDefault,
                                         color = if (sortActive) colors.accentBlue else colors.textPrimary,
                                         fontSize = 11.sp,
+                                        lineHeight = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -997,73 +1006,106 @@ private fun ServerGroupTabsRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         visibleTabs.forEach { (id, label, count) ->
             val selected = state.activeServerGroupId == id
-            Surface(
-                shape = RoundedCornerShape(11.dp),
-                color = if (selected) {
-                    GalaxyBlue.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
-                } else {
-                    colors.surfaceElevated.copy(alpha = if (colors.isDark) 0.65f else 0.9f)
-                },
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (selected) GalaxyBlue.copy(alpha = 0.45f) else colors.border.copy(alpha = 0.8f),
-                ),
+            val tabInteraction = remember { MutableInteractionSource() }
+            // Keep visible pill compact (34dp) while reserving accessible 48dp outer tap target
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .heightIn(min = 34.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .clickable { onSwitchGroup(id) }
+                    .clickable(
+                        interactionSource = tabInteraction,
+                        indication = null,
+                        onClick = { onSwitchGroup(id) },
+                    )
                     .testTag("server_group_tab_$id"),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) {
+                        GalaxyBlue.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
+                    } else {
+                        colors.surfaceElevated.copy(alpha = if (colors.isDark) 0.65f else 0.9f)
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) GalaxyBlue.copy(alpha = 0.45f) else colors.border.copy(alpha = 0.8f),
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(
+                            interactionSource = tabInteraction,
+                            indication = LocalIndication.current,
+                            onClick = { onSwitchGroup(id) },
+                        ),
                 ) {
-                    Text(
-                        text = label,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) colors.accentBlue else colors.textSecondary,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = count.toString(),
-                        fontFamily = FiraCodeFontFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = (if (selected) colors.accentBlue else colors.textSecondary).copy(alpha = 0.72f),
-                        maxLines = 1,
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) colors.accentBlue else colors.textSecondary,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = count.toString(),
+                            fontFamily = FiraCodeFontFamily,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = (if (selected) colors.accentBlue else colors.textSecondary).copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
 
-        // Add / Manage Server Groups button
-        Surface(
-            shape = RoundedCornerShape(11.dp),
-            color = Color.Transparent,
-            border = BorderStroke(1.dp, colors.border),
+        // Add / Manage Server Groups button (32dp visible box inside 48dp outer tap target)
+        val addInteraction = remember { MutableInteractionSource() }
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .size(34.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .clickable(onClick = onOpenGroupManager)
+                .clickable(
+                    interactionSource = addInteraction,
+                    indication = null,
+                    onClick = onOpenGroupManager,
+                )
                 .testTag("manage_server_groups_button"),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = copy.groupManageTitle,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(
+                        interactionSource = addInteraction,
+                        indication = LocalIndication.current,
+                        onClick = onOpenGroupManager,
+                    ),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = copy.groupManageTitle,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }
@@ -1120,7 +1162,8 @@ private fun TelemetryMetricColumn(
             Text(
                 text = label,
                 color = accentColor,
-                fontSize = 10.5.sp,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
@@ -1129,7 +1172,8 @@ private fun TelemetryMetricColumn(
             text = value,
             color = colors.textPrimary,
             fontFamily = FiraCodeFontFamily,
-            fontSize = 12.sp,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
         )

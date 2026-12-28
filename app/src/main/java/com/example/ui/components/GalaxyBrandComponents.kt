@@ -650,7 +650,7 @@ fun LiquidGlassPowerOrb(
             )
             Box(
                 modifier = Modifier
-                    .size(112.dp)
+                    .size(96.dp)
                     .graphicsLayer {
                         val s = pulseScaleState.value
                         scaleX = s
@@ -662,10 +662,10 @@ fun LiquidGlassPowerOrb(
             )
         }
 
-        // Main 112dp Crystal Glass Sphere Button
+        // Main 96dp Crystal Glass Sphere Button
         Box(
             modifier = Modifier
-                .size(112.dp)
+                .size(96.dp)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
@@ -794,13 +794,13 @@ fun LiquidGlassPowerOrb(
             // Foreground crisp icon + concise status label
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp),
             ) {
                 if (isConnecting) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(30.dp),
-                        strokeWidth = 2.8.dp,
+                        modifier = Modifier.size(26.dp),
+                        strokeWidth = 2.6.dp,
                         color = Color.White,
                     )
                 } else {
@@ -808,7 +808,7 @@ fun LiquidGlassPowerOrb(
                         imageVector = if (isConnected) Icons.Filled.VerifiedUser else Icons.Filled.PowerSettingsNew,
                         contentDescription = stringResource(R.string.cd_vpn_power),
                         tint = Color.White.copy(alpha = 0.94f),
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(28.dp),
                     )
                 }
 
@@ -819,9 +819,11 @@ fun LiquidGlassPowerOrb(
                     textAlign = TextAlign.Center,
                     style = TextStyle(
                         color = Color.White.copy(alpha = 0.90f),
-                        fontSize = 9.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.9.sp,
+                        letterSpacing = 0.6.sp,
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                         shadow = Shadow(
                             color = Color.Black.copy(alpha = 0.55f),
                             offset = Offset(0f, 1.5f),
@@ -925,7 +927,7 @@ fun UnifiedServerRow(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 val metaStyle = TextStyle(
-                    fontSize = 10.5.sp,
+                    fontSize = 11.sp,
                     lineHeight = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
