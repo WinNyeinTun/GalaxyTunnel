@@ -113,6 +113,7 @@ data class GalaxyUiState(
     // Import Config state
     val importInputText: String = "",
     val importStatus: ImportStatusMessage? = null,
+    val isImportingSubscription: Boolean = false,
     val builderDraft: ProtocolBuilderDraft = ProtocolBuilderDraft(),
     val builderExpandTrigger: Int = 0,
     // Settings & Split Tunnel state
@@ -1337,19 +1338,25 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun importFromClipboard() {
+        if (_uiState.value.isImportingSubscription) return
         triggerHaptic(HapticStyle.MEDIUM_CLICK)
         val clipboard =
             getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val text = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(getApplication())?.toString().orEmpty()
         if (text.isBlank()) {
             setImportStatus(
-                my = "Clipboard ထဲတွင် Config link မတွေ့ပါ။ အောက်ပါနေရာတွင် ကိုယ်တိုင်ကူးထည့်နိုင်သည်။",
-                en = "No clipboard text found. Paste a link into the box below.",
+                my = "Clipboard ထဲတွင် Config link သို့မဟုတ် URL မတွေ့ပါ။",
+                en = "No clipboard text found. Copy a config link or subscription URL first.",
                 isError = true,
             )
             return
         }
-        placeImportedContent(text, "Clipboard")
+        importRawOrSubscription(
+            rawContent = text,
+            sourceLabel = "Clipboard",
+            clearInputOnSave = false,
+            autoSave = true,
+        )
     }
 
     fun importFromLocalFileUri(uri: Uri) {
@@ -1400,18 +1407,20 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun placeImportedContent(rawContent: String, sourceLabel: String) {
         val uris = ConfigUriCodec.extractConfigUris(rawContent)
-        if (uris.isEmpty()) {
+        val subUrls = ConfigUriCodec.extractSubscriptionUrls(rawContent)
+        val combined = (uris + subUrls).distinct()
+        if (combined.isEmpty()) {
             setImportStatus(
-                my = "Config link မတွေ့ပါ။ VLESS, VMess, Trojan သို့မဟုတ် SS link ပါဝင်ကြောင်း စစ်ပါ။",
-                en = "No supported config links found. Use VLESS, VMess, Trojan, or SS links.",
+                my = "Config link သို့မဟုတ် Subscription URL မတွေ့ပါ။",
+                en = "No supported config links or subscription URLs found.",
                 isError = true,
             )
             return
         }
-        _uiState.update { it.copy(importInputText = uris.joinToString("\n")) }
+        _uiState.update { it.copy(importInputText = combined.joinToString("\n")) }
         setImportStatus(
-            my = "$sourceLabel မှ link ${uris.size} ခု ရရှိပါပြီ။ စစ်ဆေးပြီး Save Config(s) ကိုနှိပ်ပါ။",
-            en = "${uris.size} link(s) loaded from $sourceLabel. Review them, then tap Save Config(s).",
+            my = "$sourceLabel မှ ${combined.size} ခု ရရှိပါပြီ။ အောက်ပါ Save ခလုတ်ကိုနှိပ်ပြီး သိမ်းပါ။",
+            en = "${combined.size} item(s) loaded from $sourceLabel. Tap Save to import.",
             isError = false,
         )
     }
@@ -1486,8 +1495,98 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveImportedConfigs() {
+        if (_uiState.value.isImportingSubscription) return
         triggerHaptic(HapticStyle.HEAVY_ACTION)
-        val extracted = ConfigUriCodec.extractConfigUris(_uiState.value.importInputText)
+        importRawOrSubscription(
+            rawContent = _uiState.value.importInputText,
+            sourceLabel = "Manual",
+            clearInputOnSave = true,
+            autoSave = false,
+        )
+    }
+
+    private fun importRawOrSubscription(
+        rawContent: String,
+        sourceLabel: String,
+        clearInputOnSave: Boolean,
+        autoSave: Boolean,
+    ) {
+        val directUris = ConfigUriCodec.extractConfigUris(rawContent)
+        val subUrls = ConfigUriCodec.extractSubscriptionUrls(rawContent)
+        if (directUris.isEmpty() && subUrls.isEmpty()) {
+            setImportStatus(
+                my = "Config link သို့မဟုတ် Subscription URL မတွေ့ပါ။ VLESS, VMess, Trojan, SS သို့မဟုတ် http(s):// link ထည့်ပါ။",
+                en = "No supported config links or subscription URLs found.",
+                isError = true,
+            )
+            return
+        }
+
+        if (subUrls.isEmpty()) {
+            saveConfigUrisInternal(
+                extracted = directUris,
+                sourceLabel = sourceLabel,
+                clearInputOnSave = clearInputOnSave,
+                autoSave = autoSave,
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isImportingSubscription = true) }
+            setImportStatus(
+                my = "Subscription URL ${subUrls.size} ခုမှ Config များ ရယူနေပါသည်...",
+                en = "Fetching configs from ${subUrls.size} subscription link(s)...",
+                isError = false,
+            )
+
+            val collected = mutableListOf<String>()
+            collected.addAll(directUris)
+            var failedCount = 0
+            var lastError: String? = null
+
+            subUrls.forEach { url ->
+                feedRepo.fetchSubscriptionText(url)
+                    .onSuccess { text ->
+                        collected.addAll(ConfigUriCodec.extractConfigUris(text))
+                    }
+                    .onFailure { err ->
+                        failedCount++
+                        lastError = err.message
+                    }
+            }
+
+            _uiState.update { it.copy(isImportingSubscription = false) }
+            val mergedUris = collected.distinct()
+            if (mergedUris.isEmpty()) {
+                val reason = when (lastError) {
+                    "TOO_LARGE" -> "ဖိုင်အရွယ်အစား ကြီးလွန်းပါသည်။" to "Response exceeded size limit."
+                    "INVALID_URL" -> "URL ပုံစံ မမှန်ပါ။" to "Invalid subscription URL."
+                    null -> "URL ထဲတွင် Config link မတွေ့ပါ။" to "No supported config links found inside the subscription."
+                    else -> "Subscription URL ကို ဖတ်မရပါ (${lastError ?: "network"})။ အင်တာနက် စစ်ပြီး ထပ်စမ်းပါ။" to
+                        "Failed to fetch subscription (${lastError ?: "network error"})."
+                }
+                setImportStatus(my = reason.first, en = reason.second, isError = true)
+                return@launch
+            }
+
+            saveConfigUrisInternal(
+                extracted = mergedUris,
+                sourceLabel = if (failedCount > 0) "$sourceLabel (URL)" else "$sourceLabel · URL",
+                clearInputOnSave = clearInputOnSave,
+                autoSave = autoSave,
+                partialFailures = failedCount,
+            )
+        }
+    }
+
+    private fun saveConfigUrisInternal(
+        extracted: List<String>,
+        sourceLabel: String,
+        clearInputOnSave: Boolean,
+        autoSave: Boolean,
+        partialFailures: Int = 0,
+    ) {
         if (extracted.isEmpty()) {
             setImportStatus(
                 my = "သိမ်းဆည်းနိုင်သော Config link မတွေ့ပါ။",
@@ -1508,20 +1607,17 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         extracted.forEach { uri ->
             if (currentCustom.any { it.config == uri }) return@forEach
             val protocol = feedRepo.detectProtocol(uri)
-            val hashIdx = uri.lastIndexOf('#')
-            val name = if (hashIdx != -1 && hashIdx < uri.lastIndex) {
-                try {
-                    URLDecoder.decode(uri.substring(hashIdx + 1), StandardCharsets.UTF_8.name())
-                } catch (_: Exception) {
-                    uri.substring(hashIdx + 1)
-                }
+            val fallbackName = "Imported ${currentCustom.size + 1}"
+            val rawRemark = feedRepo.extractRemark(uri, protocol, currentCustom.size)
+            val name = if (rawRemark.startsWith("Server ") && !uri.contains('#') && protocol != "VMESS") {
+                fallbackName
             } else {
-                "Imported ${currentCustom.size + 1}"
+                rawRemark.ifBlank { fallbackName }
             }
             currentCustom.add(
                 ServerNode(
                     id = "custom-${System.currentTimeMillis()}-$addedCount",
-                    name = name.ifBlank { "Imported ${currentCustom.size + 1}" },
+                    name = name,
                     description = "Custom",
                     location = "Custom",
                     protocol = protocol,
@@ -1553,7 +1649,7 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
 
         _uiState.update {
             it.copy(
-                importInputText = "",
+                importInputText = if (clearInputOnSave) "" else it.importInputText,
                 importedConfigs = currentCustom,
                 servers = merged,
                 activeServerIndex = activeIdx,
@@ -1561,12 +1657,22 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                 importTargetGroupId = targetGroupId,
             )
         }
-        setImportStatus(
-            my = "Config $addedCount ခုကို \"$targetGroupName\" Group ထဲ သိမ်းပြီးပါပြီ။",
-            en = "$addedCount config(s) added to \"$targetGroupName\".",
-            isError = false,
-        )
-        addLog(LogLevel.OK, LogCategory.SYS, "Imported $addedCount custom config(s) into [$targetGroupName].")
+        val partialSuffixMy = if (partialFailures > 0) " (URL $partialFailures ခု မရပါ)" else ""
+        val partialSuffixEn = if (partialFailures > 0) " ($partialFailures URL(s) failed)" else ""
+        if (autoSave) {
+            setImportStatus(
+                my = "$sourceLabel မှ Config $addedCount ခုကို \"$targetGroupName\" Group ထဲ အလိုအလျောက် သိမ်းပြီးပါပြီ$partialSuffixMy။",
+                en = "Auto-saved $addedCount config(s) from $sourceLabel to \"$targetGroupName\"$partialSuffixEn.",
+                isError = false,
+            )
+        } else {
+            setImportStatus(
+                my = "Config $addedCount ခုကို \"$targetGroupName\" Group ထဲ သိမ်းပြီးပါပြီ$partialSuffixMy။",
+                en = "$addedCount config(s) added to \"$targetGroupName\"$partialSuffixEn.",
+                isError = false,
+            )
+        }
+        addLog(LogLevel.OK, LogCategory.SYS, "Imported $addedCount custom config(s) via $sourceLabel into [$targetGroupName].")
         if (_uiState.value.isOnline) {
             resolveAllServerLocations()
         }

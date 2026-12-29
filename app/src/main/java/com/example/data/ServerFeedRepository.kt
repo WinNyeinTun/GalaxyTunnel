@@ -103,6 +103,58 @@ class ServerFeedRepository(private val context: Context) {
         }
     }
 
+    suspend fun fetchSubscriptionText(url: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val cleanedUrl = url.trim()
+            val parsed = URI(cleanedUrl)
+            val scheme = parsed.scheme?.lowercase()
+            if ((scheme != "http" && scheme != "https") || parsed.host.isNullOrBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("INVALID_URL"))
+            }
+
+            val request = Request.Builder()
+                .url(cleanedUrl)
+                .header("Cache-Control", "no-cache")
+                .header("Accept", "text/plain, */*")
+                .header("User-Agent", "GalaxyTunnel/1.1 (Xray)")
+                .build()
+
+            manualClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
+                }
+                val body = response.body
+                    ?: return@withContext Result.failure(IllegalStateException("EMPTY_BODY"))
+
+                val maxBytes = 2 * 1024 * 1024L
+                val inputStream = body.byteStream()
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                var total = 0L
+
+                while (true) {
+                    val count = inputStream.read(buffer)
+                    if (count == -1) break
+                    total += count
+                    if (total > maxBytes) {
+                        return@withContext Result.failure(IllegalStateException("TOO_LARGE"))
+                    }
+                    output.write(buffer, 0, count)
+                }
+
+                val rawText = output.toString(StandardCharsets.UTF_8.name()).trim()
+                val resolved = if (rawText.contains("://")) {
+                    rawText
+                } else {
+                    decodeBase64Safe(rawText) ?: rawText
+                }
+                Result.success(resolved)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     fun parseServerFeedText(rawText: String): List<ServerNode> {
         val candidateText = if (rawText.contains("://")) {
             rawText
@@ -144,7 +196,7 @@ class ServerFeedRepository(private val context: Context) {
         }
     }
 
-    private fun extractRemark(config: String, protocol: String, index: Int): String {
+    fun extractRemark(config: String, protocol: String, index: Int): String {
         val hashIndex = config.lastIndexOf('#')
         if (hashIndex != -1 && hashIndex < config.lastIndex) {
             val rawRemark = config.substring(hashIndex + 1).trim()

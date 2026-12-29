@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -268,13 +269,26 @@ fun ImportConfigScreen(
                     border = BorderStroke(1.dp, toneColor.copy(alpha = 0.30f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = status.message,
-                        color = toneColor,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
+                    Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (state.isImportingSubscription) {
+                            CircularProgressIndicator(
+                                color = toneColor,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            text = status.message,
+                            color = toneColor,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -306,7 +320,7 @@ fun ImportConfigScreen(
                     GalaxyCompactTextField(
                         value = state.importInputText,
                         onValueChange = onInputTextChange,
-                        placeholder = "vless://...\nvmess://...\ntrojan://...",
+                        placeholder = "vless://...\nvmess://...\nhttps://... (subscription URL)",
                         singleLine = false,
                         minLines = 3,
                         maxLines = 5,
@@ -447,35 +461,45 @@ fun ImportConfigScreen(
             }
         }
 
-        // Save Config(s) Button
+        // Save Config(s) Button (shown only when manual text/builder/file/QR content exists)
         item(key = "save_configs_cta") {
-            Surface(
-                shape = RoundedCornerShape(11.dp),
-                color = GalaxyEmerald,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(11.dp))
-                    .clickable(onClick = onSaveConfigs)
-                    .testTag("save_imported_configs_button"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 11.dp, horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+            AnimatedVisibility(visible = state.importInputText.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = if (state.isImportingSubscription) GalaxyEmerald.copy(alpha = 0.65f) else GalaxyEmerald,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(11.dp))
+                        .clickable(enabled = !state.isImportingSubscription, onClick = onSaveConfigs)
+                        .testTag("save_imported_configs_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = copy.saveConfigsBtn,
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 12.sp,
-                    )
+                    Row(
+                        modifier = Modifier.padding(vertical = 11.dp, horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (state.isImportingSubscription) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = copy.saveConfigsBtn,
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                        )
+                    }
                 }
             }
         }

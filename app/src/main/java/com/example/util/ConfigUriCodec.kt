@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets
 object ConfigUriCodec {
 
     private val URI_PATTERN = Regex("""(?:vless|vmess|trojan|ss)://[^\s"'<>]+""", RegexOption.IGNORE_CASE)
+    private val SUB_URL_PATTERN = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE)
 
     fun extractConfigUris(rawText: String): List<String> {
         val source = rawText.trim()
@@ -29,6 +30,25 @@ object ConfigUriCodec {
             .map { it.trimEnd(')', ',', ';').trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+    }
+
+    fun extractSubscriptionUrls(rawText: String): List<String> {
+        val source = rawText.trim()
+        if (source.isEmpty()) return emptyList()
+        val withoutConfigUris = URI_PATTERN.replace(source, " ")
+        return SUB_URL_PATTERN.findAll(withoutConfigUris)
+            .map { it.value.trimEnd(')', ',', ';', '.').trim() }
+            .filter { candidate ->
+                try {
+                    val uri = URI(candidate)
+                    val scheme = uri.scheme?.lowercase()
+                    (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            .distinct()
+            .toList()
     }
 
     fun buildUri(draft: ProtocolBuilderDraft): Result<String> {
