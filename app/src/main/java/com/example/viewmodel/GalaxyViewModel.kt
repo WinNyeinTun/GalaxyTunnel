@@ -86,6 +86,7 @@ data class GalaxyUiState(
     val startup: StartupPipelineState = StartupPipelineState(),
     val isOnline: Boolean = true,
     val vpnState: VpnConnectionState = VpnConnectionState.DISCONNECTED,
+    val pauseRemainingSeconds: Long = 0L,
     val sessionDuration: String = "00:00:00",
     val downSpeed: String = "0.0 KB/s",
     val upSpeed: String = "0.0 KB/s",
@@ -236,22 +237,24 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                     val upBps = intent.getLongExtra(VpnIpc.EXTRA_UP_BPS, 0L)
                     val totalDl = intent.getLongExtra(VpnIpc.EXTRA_TOTAL_DOWN_BYTES, 0L)
                     val totalUl = intent.getLongExtra(VpnIpc.EXTRA_TOTAL_UP_BYTES, 0L)
+                    val pauseRemSec = intent.getLongExtra(VpnIpc.EXTRA_PAUSE_REMAINING_SEC, 0L)
                     val err = intent.getStringExtra(VpnIpc.EXTRA_ERROR)
                     _uiState.update { s ->
                         s.copy(
                             vpnState = vpnState,
+                            pauseRemainingSeconds = if (vpnState == VpnConnectionState.PAUSED) pauseRemSec else 0L,
                             sessionDuration = formatDuration(durationSec),
                             downSpeed = formatSpeed(downBps),
                             upSpeed = formatSpeed(upBps),
-                            sessionDlBytes = if (vpnState == VpnConnectionState.DISCONNECTED) 0L else totalDl,
-                            sessionUlBytes = if (vpnState == VpnConnectionState.DISCONNECTED) 0L else totalUl,
-                            exitIpState = if (vpnState == VpnConnectionState.DISCONNECTED) ExitIpState.Idle else s.exitIpState,
-                            vpnErrorMessage = err ?: if (vpnState == VpnConnectionState.CONNECTED) null else s.vpnErrorMessage,
+                            sessionDlBytes = if (vpnState == VpnConnectionState.DISCONNECTED || vpnState == VpnConnectionState.PAUSED) 0L else totalDl,
+                            sessionUlBytes = if (vpnState == VpnConnectionState.DISCONNECTED || vpnState == VpnConnectionState.PAUSED) 0L else totalUl,
+                            exitIpState = if (vpnState == VpnConnectionState.DISCONNECTED || vpnState == VpnConnectionState.PAUSED) ExitIpState.Idle else s.exitIpState,
+                            vpnErrorMessage = err ?: if (vpnState == VpnConnectionState.CONNECTED || vpnState == VpnConnectionState.PAUSED) null else s.vpnErrorMessage,
                         )
                     }
                     if (vpnState == VpnConnectionState.CONNECTED && prevState != VpnConnectionState.CONNECTED) {
                         maybeRecheckTunnelDns()
-                    } else if (vpnState == VpnConnectionState.DISCONNECTED && prevState != VpnConnectionState.DISCONNECTED) {
+                    } else if ((vpnState == VpnConnectionState.DISCONNECTED || vpnState == VpnConnectionState.PAUSED) && prevState == VpnConnectionState.CONNECTED) {
                         cancelExitIpCheck()
                         dnsTunnelCheckJob?.cancel()
                     }
@@ -948,9 +951,29 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    fun stopTunnelNow() {
+    fun pauseTunnel(durationSeconds: Long) {
+        triggerHaptic(HapticStyle.MEDIUM_CLICK)
+        if (_uiState.value.vpnState != VpnConnectionState.CONNECTED) return
         cancelExitIpCheck()
         _uiState.update { it.copy(vpnErrorMessage = null) }
+        GalaxyTunnelVpnService.pause(getApplication(), durationSeconds)
+    }
+
+    fun resumeTunnelNow() {
+        triggerHaptic(HapticStyle.HEAVY_ACTION)
+        val online = feedRepo.isNetworkConnected()
+        if (!online) {
+            _uiState.update { it.copy(isOnline = false) }
+            triggerOfflineBlockedFeedback()
+            return
+        }
+        _uiState.update { it.copy(isOnline = true, vpnErrorMessage = null) }
+        GalaxyTunnelVpnService.resume(getApplication())
+    }
+
+    fun stopTunnelNow() {
+        cancelExitIpCheck()
+        _uiState.update { it.copy(vpnErrorMessage = null, pauseRemainingSeconds = 0L) }
         GalaxyTunnelVpnService.stop(getApplication())
     }
 

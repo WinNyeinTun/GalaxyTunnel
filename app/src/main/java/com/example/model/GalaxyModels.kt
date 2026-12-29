@@ -51,6 +51,7 @@ enum class VpnConnectionState {
     DISCONNECTED,
     CONNECTING,
     CONNECTED,
+    PAUSED,
 }
 
 enum class ServerHealth {

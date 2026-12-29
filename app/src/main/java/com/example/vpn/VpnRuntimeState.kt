@@ -22,6 +22,7 @@ data class VpnRuntimeSnapshot(
     val totalDownBytes: Long = 0L,
     val totalUpBytes: Long = 0L,
     val lastError: String? = null,
+    val pauseRemainingSeconds: Long = 0L,
 ) {
     val formattedDuration: String
         get() = formatDuration(durationSeconds)
@@ -53,6 +54,7 @@ object VpnIpc {
     const val EXTRA_TOTAL_DOWN_BYTES = "total_down_bytes"
     const val EXTRA_TOTAL_UP_BYTES = "total_up_bytes"
     const val EXTRA_ERROR = "error"
+    const val EXTRA_PAUSE_REMAINING_SEC = "pause_remaining_sec"
 
     // Log event extras
     const val EXTRA_LOG_LEVEL = "log_level"

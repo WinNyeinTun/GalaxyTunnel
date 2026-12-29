@@ -45,6 +45,8 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapVert
@@ -105,6 +107,8 @@ fun ServersScreen(
     state: GalaxyUiState,
     copy: GalaxyCopy,
     onPowerClick: () -> Unit,
+    onPauseTunnel: (Long) -> Unit,
+    onResumeTunnel: () -> Unit,
     onDismissVpnError: () -> Unit,
     onManualUpdate: () -> Unit,
     onRetryInternet: () -> Unit,
@@ -121,6 +125,7 @@ fun ServersScreen(
     modifier: Modifier = Modifier,
 ) {
     var isCurtainOpen by remember { mutableStateOf(false) }
+    var showPausePicker by remember { mutableStateOf(false) }
     var showGroupManager by remember { mutableStateOf(false) }
     val colors = GalaxyTheme.colors
     val filtered = state.filteredServers
@@ -129,6 +134,9 @@ fun ServersScreen(
     LaunchedEffect(state.vpnState) {
         if (state.vpnState == VpnConnectionState.CONNECTING || state.vpnState == VpnConnectionState.CONNECTED) {
             isCurtainOpen = false
+        }
+        if (state.vpnState != VpnConnectionState.CONNECTED) {
+            showPausePicker = false
         }
     }
 
@@ -196,8 +204,16 @@ fun ServersScreen(
         VpnHeroOrbSection(
             state = state,
             copy = copy,
+            showPausePicker = showPausePicker,
+            onTogglePausePicker = { showPausePicker = !showPausePicker },
+            onSelectPauseDuration = { sec ->
+                showPausePicker = false
+                onPauseTunnel(sec)
+            },
+            onResumeTunnel = onResumeTunnel,
             onPowerClick = {
                 isCurtainOpen = false
+                showPausePicker = false
                 onPowerClick()
             },
         )
@@ -332,14 +348,21 @@ fun ServersScreen(
 private fun VpnHeroOrbSection(
     state: GalaxyUiState,
     copy: GalaxyCopy,
+    showPausePicker: Boolean,
+    onTogglePausePicker: () -> Unit,
+    onSelectPauseDuration: (Long) -> Unit,
+    onResumeTunnel: () -> Unit,
     onPowerClick: () -> Unit,
 ) {
     val colors = GalaxyTheme.colors
+    val isConnected = state.vpnState == VpnConnectionState.CONNECTED
+    val isPaused = state.vpnState == VpnConnectionState.PAUSED
     val isOfflineBlocked = !state.isOnline && state.vpnState == VpnConnectionState.DISCONNECTED
 
     val statusLabel = when {
         isOfflineBlocked -> copy.statusNoInternet
-        state.vpnState == VpnConnectionState.CONNECTED -> copy.statusConnected
+        isPaused -> copy.statusPaused
+        isConnected -> copy.statusConnected
         state.vpnState == VpnConnectionState.CONNECTING -> copy.statusConnecting
         else -> copy.statusOffline
     }
@@ -357,6 +380,181 @@ private fun VpnHeroOrbSection(
             shakeTrigger = state.orbShakeTrigger,
             onClick = onPowerClick,
         )
+
+        // Compact Pause chip when CONNECTED (expands inline duration strip)
+        AnimatedVisibility(
+            visible = isConnected,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (showPausePicker) {
+                        colors.accentAmber.copy(alpha = if (colors.isDark) 0.18f else 0.14f)
+                    } else if (colors.isDark) {
+                        Color.White.copy(alpha = 0.06f)
+                    } else {
+                        Color.Black.copy(alpha = 0.05f)
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(onClick = onTogglePausePicker)
+                        .testTag("vpn_pause_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Pause,
+                            contentDescription = copy.pauseBtn,
+                            tint = colors.accentAmber,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = copy.pauseBtn,
+                            color = if (showPausePicker) colors.accentAmber else colors.textPrimary,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .rotate(if (showPausePicker) 180f else 0f),
+                        )
+                    }
+                }
+
+                // Inline compact Pause Duration selector (5m · 15m · 30m · Manual)
+                AnimatedVisibility(
+                    visible = showPausePicker,
+                    enter = fadeIn(tween(150)) + expandVertically(tween(180)),
+                    exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val options = listOf(
+                            300L to copy.pause5m,
+                            900L to copy.pause15m,
+                            1800L to copy.pause30m,
+                            0L to copy.pauseManual,
+                        )
+                        options.forEach { (sec, label) ->
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = colors.accentAmber.copy(alpha = if (colors.isDark) 0.13f else 0.10f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable { onSelectPauseDuration(sec) }
+                                    .testTag("pause_option_$sec"),
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = colors.accentAmber,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Amber Paused status + 1-tap Resume chip when PAUSED
+        AnimatedVisibility(
+            visible = isPaused,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(180)),
+        ) {
+            val remSec = state.pauseRemainingSeconds
+            val pausedLabel = if (remSec > 0L) {
+                val m = remSec / 60L
+                val s = remSec % 60L
+                String.format(java.util.Locale.US, "%02d:%02d", m, s)
+            } else {
+                copy.pausedDirectHint
+            }
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = colors.accentAmber.copy(alpha = if (colors.isDark) 0.14f else 0.11f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Pause,
+                            contentDescription = null,
+                            tint = colors.accentAmber,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = pausedLabel,
+                            color = colors.accentAmber,
+                            fontFamily = if (remSec > 0L) FiraCodeFontFamily else null,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = GalaxyEmerald.copy(alpha = if (colors.isDark) 0.18f else 0.14f),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(onClick = onResumeTunnel)
+                        .testTag("vpn_resume_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = copy.resumeBtn,
+                            tint = colors.accentEmerald,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = copy.resumeBtn,
+                            color = colors.accentEmerald,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
 
         val hintText = state.orbHintMessage ?: if (isOfflineBlocked) copy.noInternetHint else null
         AnimatedVisibility(visible = !hintText.isNullOrBlank()) {

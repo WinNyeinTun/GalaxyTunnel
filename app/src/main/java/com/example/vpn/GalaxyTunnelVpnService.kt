@@ -46,6 +46,7 @@ class GalaxyTunnelVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var startStopJob: Job? = null
     private var telemetryJob: Job? = null
+    private var pauseJob: Job? = null
 
     @Volatile
     private var coreController: CoreController? = null
@@ -62,7 +63,12 @@ class GalaxyTunnelVpnService : VpnService() {
     @Volatile
     private var sessionStartedAtMs: Long = 0L
 
+    @Volatile
+    private var pauseResumeAtMs: Long = 0L
+
     private var currentServerName: String = ""
+    private var currentServerUri: String = ""
+    private var currentSettingsJson: String? = null
     private var currentModeLabel: String = "VPN"
 
     private val uiVisibilityReceiver = object : BroadcastReceiver() {
@@ -78,6 +84,15 @@ class GalaxyTunnelVpnService : VpnService() {
                     currentSnapshot.durationSeconds
                 }
                 val synced = currentSnapshot.copy(durationSeconds = nowSec)
+                currentSnapshot = synced
+                broadcastState(synced)
+            } else if (becameVisible && currentSnapshot.state == VpnConnectionState.PAUSED) {
+                val remSec = if (pauseResumeAtMs > 0L) {
+                    ((pauseResumeAtMs - System.currentTimeMillis() + 999L) / 1000L).coerceAtLeast(0L)
+                } else {
+                    0L
+                }
+                val synced = currentSnapshot.copy(pauseRemainingSeconds = remSec)
                 currentSnapshot = synced
                 broadcastState(synced)
             }
@@ -100,6 +115,17 @@ class GalaxyTunnelVpnService : VpnService() {
             ACTION_STOP -> {
                 stopTunnel(userRequested = true)
                 return START_NOT_STICKY
+            }
+
+            ACTION_PAUSE -> {
+                val durationSec = intent.getLongExtra(EXTRA_PAUSE_DURATION_SEC, 0L).coerceAtLeast(0L)
+                pauseTunnel(durationSec)
+                return START_STICKY
+            }
+
+            ACTION_RESUME -> {
+                resumeTunnel()
+                return START_STICKY
             }
 
             ACTION_INIT_CORE -> {
@@ -177,6 +203,9 @@ class GalaxyTunnelVpnService : VpnService() {
     }
 
     private fun startTunnel(serverName: String, serverUri: String, settingsJson: String?) {
+        pauseJob?.cancel()
+        pauseJob = null
+        pauseResumeAtMs = 0L
         startStopJob?.cancel()
         startStopJob = serviceScope.launch {
             try {
@@ -185,6 +214,8 @@ class GalaxyTunnelVpnService : VpnService() {
                 val settings = VpnIpc.decodeCoreSettings(settingsJson)
                     ?: GalaxyPreferences(applicationContext).getCoreSettings()
                 currentServerName = serverName
+                currentServerUri = serverUri
+                currentSettingsJson = settingsJson
                 currentModeLabel = if (settings.connectionMode == ConnectionMode.VPN) {
                     "VPN"
                 } else {
@@ -246,7 +277,8 @@ class GalaxyTunnelVpnService : VpnService() {
 
                     override fun shutdown(): Long {
                         serviceScope.launch {
-                            if (currentSnapshot.state != VpnConnectionState.DISCONNECTED) {
+                            val st = currentSnapshot.state
+                            if (st == VpnConnectionState.CONNECTED || st == VpnConnectionState.CONNECTING) {
                                 stopTunnel(userRequested = false)
                             }
                         }
@@ -292,6 +324,7 @@ class GalaxyTunnelVpnService : VpnService() {
                 updateNotification(
                     title = "Galaxy Tunnel · $serverName",
                     content = "$currentModeLabel · ⬇ 0.0 KB/s · ⬆ 0.0 KB/s",
+                    isConnected = true,
                 )
 
                 startTelemetryLoop(controller)
@@ -474,7 +507,103 @@ class GalaxyTunnelVpnService : VpnService() {
         return upBytes to downBytes
     }
 
+    private fun pauseTunnel(durationSec: Long) {
+        val savedName = currentServerName.ifBlank { currentSnapshot.activeServerName }
+        val savedUri = currentServerUri.ifBlank { currentSnapshot.activeServerUri }
+        if (savedUri.isBlank()) {
+            stopTunnel(userRequested = true)
+            return
+        }
+        startStopJob?.cancel()
+        pauseJob?.cancel()
+        pauseResumeAtMs = if (durationSec > 0L) System.currentTimeMillis() + durationSec * 1000L else 0L
+
+        startForegroundSafe(
+            buildNotification(
+                title = "Galaxy Tunnel · Paused",
+                content = if (durationSec > 0L) {
+                    "Auto-resume in ${formatShortCountdown(durationSec)} · $savedName"
+                } else {
+                    "Direct internet active · $savedName"
+                },
+                isPaused = true,
+            )
+        )
+
+        startStopJob = serviceScope.launch {
+            // Update state BEFORE tearing down core so shutdown callback knows we are PAUSED
+            updateAndBroadcastState(
+                VpnRuntimeSnapshot(
+                    state = VpnConnectionState.PAUSED,
+                    activeServerName = savedName,
+                    activeServerUri = savedUri,
+                    modeLabel = currentModeLabel,
+                    durationSeconds = 0L,
+                    downBytesPerSec = 0L,
+                    upBytesPerSec = 0L,
+                    pauseRemainingSeconds = durationSec,
+                )
+            )
+            teardownCoreAndTun()
+            emitLog(
+                LogLevel.INFO,
+                LogCategory.VPN,
+                if (durationSec > 0L) {
+                    "VPN paused for ${durationSec / 60L}m (direct internet active)."
+                } else {
+                    "VPN paused until resumed (direct internet active)."
+                },
+            )
+
+            if (durationSec > 0L) {
+                pauseJob = serviceScope.launch {
+                    while (isActive && currentSnapshot.state == VpnConnectionState.PAUSED) {
+                        val remMs = pauseResumeAtMs - System.currentTimeMillis()
+                        if (remMs <= 0L) {
+                            emitLog(LogLevel.INFO, LogCategory.VPN, "Pause timer finished — resuming $savedName.")
+                            resumeTunnel()
+                            break
+                        }
+                        val remSec = (remMs + 999L) / 1000L
+                        val updated = currentSnapshot.copy(pauseRemainingSeconds = remSec)
+                        updateAndBroadcastState(updated)
+                        updateNotification(
+                            title = "Galaxy Tunnel · Paused",
+                            content = "Auto-resume in ${formatShortCountdown(remSec)} · $savedName",
+                            isPaused = true,
+                        )
+                        delay(1000L)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resumeTunnel() {
+        val savedName = currentServerName.ifBlank { currentSnapshot.activeServerName }
+        val savedUri = currentServerUri.ifBlank { currentSnapshot.activeServerUri }
+        if (savedUri.isBlank()) {
+            stopTunnel(userRequested = true)
+            return
+        }
+        pauseJob?.cancel()
+        pauseJob = null
+        pauseResumeAtMs = 0L
+        emitLog(LogLevel.INFO, LogCategory.VPN, "Resuming VPN [$savedName]...")
+        startTunnel(savedName, savedUri, currentSettingsJson)
+    }
+
+    private fun formatShortCountdown(totalSeconds: Long): String {
+        val safe = totalSeconds.coerceAtLeast(0L)
+        val m = safe / 60L
+        val s = safe % 60L
+        return String.format(java.util.Locale.US, "%02d:%02d", m, s)
+    }
+
     private fun stopTunnel(userRequested: Boolean) {
+        pauseJob?.cancel()
+        pauseJob = null
+        pauseResumeAtMs = 0L
         startStopJob?.cancel()
         startStopJob = serviceScope.launch {
             val totalUsed = currentSnapshot.totalDownBytes + currentSnapshot.totalUpBytes
@@ -533,6 +662,7 @@ class GalaxyTunnelVpnService : VpnService() {
             putExtra(VpnIpc.EXTRA_UP_BPS, snapshot.upBytesPerSec)
             putExtra(VpnIpc.EXTRA_TOTAL_DOWN_BYTES, snapshot.totalDownBytes)
             putExtra(VpnIpc.EXTRA_TOTAL_UP_BYTES, snapshot.totalUpBytes)
+            putExtra(VpnIpc.EXTRA_PAUSE_REMAINING_SEC, snapshot.pauseRemainingSeconds)
             if (snapshot.lastError != null) {
                 putExtra(VpnIpc.EXTRA_ERROR, snapshot.lastError)
             }
@@ -583,7 +713,12 @@ class GalaxyTunnelVpnService : VpnService() {
         }
     }
 
-    private fun buildNotification(title: String, content: String): Notification {
+    private fun buildNotification(
+        title: String,
+        content: String,
+        isConnected: Boolean = false,
+        isPaused: Boolean = false,
+    ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -604,7 +739,7 @@ class GalaxyTunnelVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_vpn_notification)
             .setContentTitle(title)
             .setContentText(content)
@@ -613,6 +748,33 @@ class GalaxyTunnelVpnService : VpnService() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openPending)
+
+        if (isPaused) {
+            val resumeIntent = Intent(this, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_RESUME
+            }
+            val resumePending = PendingIntent.getService(
+                this,
+                2,
+                resumeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Resume", resumePending)
+        } else if (isConnected) {
+            val pauseIntent = Intent(this, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_PAUSE
+                putExtra(EXTRA_PAUSE_DURATION_SEC, 300L)
+            }
+            val pausePending = PendingIntent.getService(
+                this,
+                3,
+                pauseIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Pause 5m", pausePending)
+        }
+
+        return builder
             .addAction(0, "Disconnect", stopPending)
             .build()
     }
@@ -629,10 +791,15 @@ class GalaxyTunnelVpnService : VpnService() {
         }
     }
 
-    private fun updateNotification(title: String, content: String) {
+    private fun updateNotification(
+        title: String,
+        content: String,
+        isConnected: Boolean = currentSnapshot.state == VpnConnectionState.CONNECTED,
+        isPaused: Boolean = currentSnapshot.state == VpnConnectionState.PAUSED,
+    ) {
         try {
             val nm = getSystemService(NotificationManager::class.java)
-            nm?.notify(NOTIFICATION_ID, buildNotification(title, content))
+            nm?.notify(NOTIFICATION_ID, buildNotification(title, content, isConnected = isConnected, isPaused = isPaused))
         } catch (_: Exception) {
         }
     }
@@ -647,6 +814,8 @@ class GalaxyTunnelVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.galaxytunnel.vpn.ACTION_START"
         const val ACTION_STOP = "com.galaxytunnel.vpn.ACTION_STOP"
+        const val ACTION_PAUSE = "com.galaxytunnel.vpn.ACTION_PAUSE"
+        const val ACTION_RESUME = "com.galaxytunnel.vpn.ACTION_RESUME"
         const val ACTION_INIT_CORE = "com.galaxytunnel.vpn.ACTION_INIT_CORE"
         const val ACTION_PING_SERVER = "com.galaxytunnel.vpn.ACTION_PING_SERVER"
 
@@ -654,6 +823,7 @@ class GalaxyTunnelVpnService : VpnService() {
         const val EXTRA_SERVER_NAME = "extra_server_name"
         const val EXTRA_SERVER_URI = "extra_server_uri"
         const val EXTRA_SETTINGS_JSON = "extra_settings_json"
+        const val EXTRA_PAUSE_DURATION_SEC = "extra_pause_duration_sec"
 
         private const val CHANNEL_ID = "galaxy_tunnel_vpn_channel"
         private const val NOTIFICATION_ID = 1001
@@ -666,6 +836,27 @@ class GalaxyTunnelVpnService : VpnService() {
                 putExtra(EXTRA_SETTINGS_JSON, VpnIpc.encodeCoreSettings(settings))
             }
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun pause(context: Context, durationSeconds: Long) {
+            val intent = Intent(context, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_PAUSE
+                putExtra(EXTRA_PAUSE_DURATION_SEC, durationSeconds)
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+            }
+        }
+
+        fun resume(context: Context) {
+            val intent = Intent(context, GalaxyTunnelVpnService::class.java).apply {
+                action = ACTION_RESUME
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+            }
         }
 
         fun stop(context: Context) {

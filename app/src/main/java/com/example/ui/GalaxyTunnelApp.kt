@@ -150,6 +150,10 @@ fun GalaxyTunnelApp(
     }
 
     fun handlePowerButtonTap() {
+        if (state.vpnState == VpnConnectionState.PAUSED) {
+            viewModel.resumeTunnelNow()
+            return
+        }
         if (state.vpnState != VpnConnectionState.DISCONNECTED) {
             viewModel.triggerHaptic(HapticStyle.HEAVY_ACTION)
             viewModel.stopTunnelNow()
@@ -271,6 +275,8 @@ fun GalaxyTunnelApp(
                                 state = state,
                                 copy = copy,
                                 onPowerClick = ::handlePowerButtonTap,
+                                onPauseTunnel = viewModel::pauseTunnel,
+                                onResumeTunnel = viewModel::resumeTunnelNow,
                                 onDismissVpnError = viewModel::dismissVpnError,
                                 onManualUpdate = viewModel::refreshServersManually,
                                 onRetryInternet = viewModel::checkConnectivityAndRetry,

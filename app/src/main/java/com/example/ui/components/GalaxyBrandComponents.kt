@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
@@ -493,12 +494,14 @@ fun LiquidGlassPowerOrb(
 
     val isConnected = vpnState == VpnConnectionState.CONNECTED
     val isConnecting = vpnState == VpnConnectionState.CONNECTING
+    val isPaused = vpnState == VpnConnectionState.PAUSED
     val blockedOffline = isOfflineNet && vpnState == VpnConnectionState.DISCONNECTED
 
     // Smoothly transition fluid palette between states
     val blob1Inner by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0xFFFB923C)
+            vpnState == VpnConnectionState.PAUSED -> Color(0xFFFBBF24)
             vpnState == VpnConnectionState.CONNECTED -> Color(0xFF34D399)
             vpnState == VpnConnectionState.CONNECTING -> Color(0xFFFDE047)
             else -> Color(0xFF38BDF8)
@@ -509,6 +512,7 @@ fun LiquidGlassPowerOrb(
     val blob1Mid by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0xFF64748B)
+            vpnState == VpnConnectionState.PAUSED -> Color(0xFFB45309)
             vpnState == VpnConnectionState.CONNECTED -> Color(0xFF059669)
             vpnState == VpnConnectionState.CONNECTING -> Color(0xFFF97316)
             else -> Color(0xFF2563EB)
@@ -520,6 +524,7 @@ fun LiquidGlassPowerOrb(
     val blob2Inner by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0xFFF59E0B)
+            vpnState == VpnConnectionState.PAUSED -> Color(0xFFFB923C)
             vpnState == VpnConnectionState.CONNECTED -> Color(0xFF22D3EE)
             vpnState == VpnConnectionState.CONNECTING -> Color(0xFFFB7185)
             else -> Color(0xFFF43F5E)
@@ -530,6 +535,7 @@ fun LiquidGlassPowerOrb(
     val blob2Mid by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0xFF475569)
+            vpnState == VpnConnectionState.PAUSED -> Color(0xFF334155)
             vpnState == VpnConnectionState.CONNECTED -> Color(0xFF0284C7)
             vpnState == VpnConnectionState.CONNECTING -> Color(0xFFF59E0B)
             else -> Color(0xFF9333EA)
@@ -541,6 +547,7 @@ fun LiquidGlassPowerOrb(
     val blob3Inner by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0xFF94A3B8)
+            vpnState == VpnConnectionState.PAUSED -> Color(0xFFFDE68A)
             vpnState == VpnConnectionState.CONNECTED -> Color(0xFFA3E635)
             vpnState == VpnConnectionState.CONNECTING -> Color(0xFF38BDF8)
             else -> Color(0xFF22D3EE)
@@ -551,6 +558,7 @@ fun LiquidGlassPowerOrb(
     val blob3Mid by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0xFF334155)
+            vpnState == VpnConnectionState.PAUSED -> Color(0xFF78350F)
             vpnState == VpnConnectionState.CONNECTED -> Color(0xFF10B981)
             vpnState == VpnConnectionState.CONNECTING -> Color(0xFFF59E0B)
             else -> Color(0xFF6366F1)
@@ -562,6 +570,7 @@ fun LiquidGlassPowerOrb(
     val rimColor by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0x7AFB923C)
+            vpnState == VpnConnectionState.PAUSED -> Color(0x8CFBBF24)
             vpnState == VpnConnectionState.CONNECTED -> Color(0x9E34D399)
             vpnState == VpnConnectionState.CONNECTING -> Color(0x8CFBBF24)
             else -> Color(0x47FFFFFF)
@@ -573,6 +582,7 @@ fun LiquidGlassPowerOrb(
     val outerGlowColor by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0x3DFB923C)
+            vpnState == VpnConnectionState.PAUSED -> Color(0x4DF59E0B)
             vpnState == VpnConnectionState.CONNECTED -> Color(0x6610B981)
             vpnState == VpnConnectionState.CONNECTING -> Color(0x55F59E0B)
             else -> Color(0x3D38BDF8)
@@ -583,6 +593,7 @@ fun LiquidGlassPowerOrb(
 
     val orbitDuration = when {
         blockedOffline -> 16000
+        vpnState == VpnConnectionState.PAUSED -> 15500
         vpnState == VpnConnectionState.CONNECTING -> 4200
         vpnState == VpnConnectionState.CONNECTED -> 8500
         else -> 11500
@@ -670,6 +681,7 @@ fun LiquidGlassPowerOrb(
     val noseAccent by animateColorAsState(
         targetValue = when {
             blockedOffline -> Color(0xFFFB923C)
+            vpnState == VpnConnectionState.PAUSED -> Color(0xFFFBBF24)
             vpnState == VpnConnectionState.CONNECTED -> Color(0xFF34D399)
             vpnState == VpnConnectionState.CONNECTING -> Color(0xFFFBBF24)
             else -> Color(0xFF38BDF8)
@@ -983,10 +995,14 @@ fun LiquidGlassPowerOrb(
                     )
                 } else {
                     Icon(
-                        imageVector = if (isConnected) Icons.Filled.VerifiedUser else Icons.Filled.PowerSettingsNew,
+                        imageVector = when {
+                            isConnected -> Icons.Filled.VerifiedUser
+                            isPaused -> Icons.Filled.PlayArrow
+                            else -> Icons.Filled.PowerSettingsNew
+                        },
                         contentDescription = stringResource(R.string.cd_vpn_power),
                         tint = Color.White.copy(alpha = 0.96f),
-                        modifier = Modifier.size(33.dp),
+                        modifier = Modifier.size(if (isPaused) 36.dp else 33.dp),
                     )
                 }
 
