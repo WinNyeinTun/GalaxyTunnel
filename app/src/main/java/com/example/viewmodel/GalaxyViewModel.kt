@@ -250,7 +250,6 @@ class GalaxyViewModel(application: Application) : AndroidViewModel(application) 
                         )
                     }
                     if (vpnState == VpnConnectionState.CONNECTED && prevState != VpnConnectionState.CONNECTED) {
-                        checkRealExitIp(initialDelayMs = 650L)
                         maybeRecheckTunnelDns()
                     } else if (vpnState == VpnConnectionState.DISCONNECTED && prevState != VpnConnectionState.DISCONNECTED) {
                         cancelExitIpCheck()

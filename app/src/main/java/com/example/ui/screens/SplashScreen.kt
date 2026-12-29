@@ -254,6 +254,37 @@ fun SplashScreenOverlay(
                     modifier = Modifier.size(width = 156.dp, height = 156.dp),
                     contentAlignment = Alignment.Center,
                 ) {
+                    // Subtle 3D launch-pad contact shadow/glow beneath the hovering rocket
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp)
+                            .size(width = 76.dp, height = 18.dp)
+                            .graphicsLayer {
+                                val b = blastProgress.value
+                                val lift = when {
+                                    isLaunching -> (1f - b).coerceIn(0f, 1f)
+                                    else -> 0.88f + 0.12f * (1f - hoverCycleState.value)
+                                }
+                                scaleX = 0.72f + 0.36f * lift
+                                alpha = (0.30f + 0.45f * animatedProgress) * lift
+                            }
+                            .drawWithCache {
+                                val padCenter = Offset(size.width / 2f, size.height / 2f)
+                                val padGlow = Brush.radialGradient(
+                                    colors = listOf(
+                                        if (pct >= 35f || isLaunching) Color(0x99FB923C) else Color(0x6638BDF8),
+                                        Color.Transparent,
+                                    ),
+                                    center = padCenter,
+                                    radius = size.width * 0.50f,
+                                )
+                                onDrawBehind {
+                                    drawOval(brush = padGlow)
+                                }
+                            },
+                    )
+
                     // Ambient radial glow behind rocket (cached brush, alpha animated on GPU layer)
                     val ambientAlpha = (0.16f + animatedProgress * 0.55f).coerceIn(0f, 0.85f)
                     Box(
@@ -528,10 +559,18 @@ private class SplashRocketGeometry(
     val fuselage: Path,
     val nozzle: Path,
     val centerFin: Path,
-    val nozzleRight: Path,
     val outerFlame: Path,
     val innerFlame: Path,
     val fullSilhouette: Path,
+    val fuselage3dBrush: Brush,
+    val nose3dBrush: Brush,
+    val band3dBrush: Brush,
+    val leftFinBrush: Brush,
+    val rightFinBrush: Brush,
+    val centerFinBrush: Brush,
+    val nozzle3dBrush: Brush,
+    val bezel3dBrush: Brush,
+    val portholeGlassBrush: Brush,
     val outerFlameBrush: Brush,
     val innerFlameBrush: Brush,
 ) {
@@ -585,14 +624,6 @@ private fun buildSplashRocketGeometry(size: Size): SplashRocketGeometry {
         lineTo(px(30.6f), py(46.2f))
         close()
     }
-    val nozzleRight = Path().apply {
-        moveTo(px(32f), py(46f))
-        lineTo(px(38.5f), py(46f))
-        lineTo(px(39.4f), py(49.6f))
-        cubicTo(px(39.5f), py(50.2f), px(39f), py(50.6f), px(38.4f), py(50.6f))
-        lineTo(px(32f), py(50.6f))
-        close()
-    }
     val outerFlame = Path().apply {
         moveTo(px(26.2f), py(50.4f))
         cubicTo(px(24.6f), py(56.8f), px(27.2f), py(64.5f), px(32f), py(71.5f))
@@ -611,6 +642,75 @@ private fun buildSplashRocketGeometry(size: Size): SplashRocketGeometry {
         addPath(fuselage)
         addPath(nozzle)
     }
+
+    // Soft-3D studio lighting brushes (upper-left key light -> cool right shadow)
+    val fuselage3dBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.0f to Color(0xFFE2E8F0),
+            0.22f to Color(0xFFFFFFFF),
+            0.48f to Color(0xFFF1F5F9),
+            0.78f to Color(0xFFCBD5E1),
+            1.0f to Color(0xFF64748B),
+        ),
+        startX = px(22f),
+        endX = px(42f),
+    )
+    val nose3dBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.0f to Color(0xFFFB7185),
+            0.26f to Color(0xFFFDA4AF),
+            0.52f to Color(0xFFF43F5E),
+            0.84f to Color(0xFFBE123C),
+            1.0f to Color(0xFF881337),
+        ),
+        startX = px(23f),
+        endX = px(41f),
+    )
+    val band3dBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.0f to Color(0xFFFB7185),
+            0.30f to Color(0xFFF43F5E),
+            0.75f to Color(0xFFE11D48),
+            1.0f to Color(0xFF881337),
+        ),
+        startX = px(22f),
+        endX = px(42f),
+    )
+    val leftFinBrush = Brush.linearGradient(
+        colors = listOf(Color(0xFFFB7185), Color(0xFFF43F5E), Color(0xFFBE123C)),
+        start = Offset(px(14f), py(33f)),
+        end = Offset(px(23f), py(46f)),
+    )
+    val rightFinBrush = Brush.linearGradient(
+        colors = listOf(Color(0xFFE11D48), Color(0xFFBE123C), Color(0xFF881337)),
+        start = Offset(px(41f), py(33f)),
+        end = Offset(px(50f), py(46f)),
+    )
+    val centerFinBrush = Brush.horizontalGradient(
+        colors = listOf(Color(0xFFFB7185), Color(0xFFE11D48), Color(0xFF9F1239)),
+        startX = px(30.5f),
+        endX = px(33.5f),
+    )
+    val nozzle3dBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.0f to Color(0xFF94A3B8),
+            0.28f to Color(0xFF64748B),
+            0.65f to Color(0xFF334155),
+            1.0f to Color(0xFF0F172A),
+        ),
+        startX = px(24.5f),
+        endX = px(39.5f),
+    )
+    val bezel3dBrush = Brush.linearGradient(
+        colors = listOf(Color(0xFFFFFFFF), Color(0xFFCBD5E1), Color(0xFF475569)),
+        start = Offset(px(26.5f), py(23f)),
+        end = Offset(px(37.5f), py(34f)),
+    )
+    val portholeGlassBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFF7DD3FC), Color(0xFF0284C7), Color(0xFF0C4A6E), Color(0xFF082F49)),
+        center = Offset(px(30.2f), py(26.7f)),
+        radius = 6.2f * s,
+    )
     val outerFlameBrush = Brush.verticalGradient(
         colors = listOf(Color(0xFFFB923C), Color(0xFFF97316), Color(0x00EF4444)),
         startY = py(50f),
@@ -631,20 +731,28 @@ private fun buildSplashRocketGeometry(size: Size): SplashRocketGeometry {
         fuselage = fuselage,
         nozzle = nozzle,
         centerFin = centerFin,
-        nozzleRight = nozzleRight,
         outerFlame = outerFlame,
         innerFlame = innerFlame,
         fullSilhouette = fullSilhouette,
+        fuselage3dBrush = fuselage3dBrush,
+        nose3dBrush = nose3dBrush,
+        band3dBrush = band3dBrush,
+        leftFinBrush = leftFinBrush,
+        rightFinBrush = rightFinBrush,
+        centerFinBrush = centerFinBrush,
+        nozzle3dBrush = nozzle3dBrush,
+        bezel3dBrush = bezel3dBrush,
+        portholeGlassBrush = portholeGlassBrush,
         outerFlameBrush = outerFlameBrush,
         innerFlameBrush = innerFlameBrush,
     )
 }
 
 /**
- * Compact 64×76 rocket vector rendered natively in Compose Canvas using pre-cached geometry:
+ * Lightweight soft-3D 64×76 rocket vector rendered natively in Compose Canvas using pre-cached geometry:
  * - Dynamic bottom-to-top color fill controlled by `pct` (0..100)
- * - Rising luminous cyan charge line inside the silhouette
- * - Igniting & flickering orange/yellow thruster flame from 35% upward and full flare on launch
+ * - Cylindrical shading, specular dome highlights, sculpted fins & beveled glass porthole
+ * - Igniting & flickering orange/yellow thruster flame + soft white smoke puffs from 35% upward
  */
 private fun DrawScope.drawProgressiveSplashRocket(
     geometry: SplashRocketGeometry,
@@ -656,7 +764,7 @@ private fun DrawScope.drawProgressiveSplashRocket(
     fun px(x: Float) = geometry.px(x)
     fun py(y: Float) = geometry.py(y)
 
-    // 1. Progressive Thruster Flame (ignites at 35%+, flares hugely during blast-off)
+    // 1. Progressive soft white exhaust smoke puffs & thruster flame (ignites at 35%+)
     if (pct >= 35f || isLaunching) {
         val ignition = if (isLaunching) 1f else ((pct - 35f) / 65f).coerceIn(0f, 1f)
         val flameAlpha = if (isLaunching) 1f else (0.25f + ignition * 0.75f)
@@ -664,6 +772,25 @@ private fun DrawScope.drawProgressiveSplashRocket(
         val baseScaleX = if (isLaunching) 1.16f else (0.86f + ignition * 0.18f)
         val flickY = 1f + 0.22f * flicker
         val flickX = 1f - 0.08f * flicker
+
+        // Soft 3D smoke puffs fanning slightly below the nozzle
+        val puffAlpha = if (isLaunching) 0.42f else (ignition * 0.26f)
+        val puffDrift = flicker * 2.5f
+        drawCircle(
+            color = Color.White.copy(alpha = puffAlpha * 0.65f),
+            radius = (5.0f + ignition * 2.2f) * s,
+            center = Offset(px(27.8f), py(58.5f + puffDrift)),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = puffAlpha * 0.58f),
+            radius = (4.6f + ignition * 2.0f) * s,
+            center = Offset(px(36.2f), py(59.2f + puffDrift * 0.8f)),
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = puffAlpha * 0.42f),
+            radius = (6.4f + ignition * 3.0f) * s,
+            center = Offset(px(32f), py(63.8f + puffDrift * 1.2f)),
+        )
 
         scale(
             scaleX = baseScaleX * flickX,
@@ -711,7 +838,7 @@ private fun DrawScope.drawProgressiveSplashRocket(
         strokeWidth = 1.2f * s,
     )
 
-    // 3. LAYER 2: Full-Color Sleek Rocket revealed smoothly from bottom to top
+    // 3. LAYER 2: Soft-3D Full-Color Rocket revealed smoothly from bottom to top
     val totalH = 44.5f
     val fillH = (pct / 100f) * totalH
     val fillY = 51f - fillH
@@ -723,45 +850,97 @@ private fun DrawScope.drawProgressiveSplashRocket(
             right = px(64f),
             bottom = py(52f),
         ) {
-            drawPath(geometry.leftFin, color = Color(0xFFF43F5E))
-            drawPath(geometry.rightFin, color = Color(0xFFE11D48))
-            drawPath(geometry.fuselage, color = Color(0xFFF8FAFC))
+            // Swept 3D side fins with bevel highlight on lit left fin
+            drawPath(geometry.leftFin, brush = geometry.leftFinBrush)
+            drawLine(
+                color = Color.White.copy(alpha = 0.36f),
+                start = Offset(px(22.2f), py(33.2f)),
+                end = Offset(px(14.5f), py(44.8f)),
+                strokeWidth = 1.0f * s,
+            )
+            drawPath(geometry.rightFin, brush = geometry.rightFinBrush)
+
+            // Cylindrical 3D fuselage base
+            drawPath(geometry.fuselage, brush = geometry.fuselage3dBrush)
 
             clipPath(geometry.fuselage) {
+                // 3D curved nose cone
                 drawRect(
-                    color = Color(0xFFE2E8F0).copy(alpha = 0.85f),
-                    topLeft = Offset(px(32f), py(0f)),
-                    size = Size(20f * s, 50f * s),
-                )
-                drawRect(
-                    color = Color(0xFFF43F5E),
+                    brush = geometry.nose3dBrush,
                     topLeft = Offset(px(16f), py(0f)),
-                    size = Size(32f * s, 18.5f * s),
+                    size = Size(32f * s, 18.6f * s),
                 )
-                drawRect(
-                    color = Color(0xFFE11D48).copy(alpha = 0.50f),
-                    topLeft = Offset(px(32f), py(0f)),
-                    size = Size(16f * s, 18.5f * s),
+                // Curved highlight sheen on upper-left nose cheek
+                drawOval(
+                    color = Color.White.copy(alpha = 0.36f),
+                    topLeft = Offset(px(26.4f), py(10.8f)),
+                    size = Size(3.6f * s, 6.8f * s),
                 )
+                // Sleek 3D racing band around lower hull
                 drawRect(
-                    color = Color(0xFFF43F5E),
-                    topLeft = Offset(px(18f), py(35.5f)),
+                    brush = geometry.band3dBrush,
+                    topLeft = Offset(px(18f), py(35.4f)),
                     size = Size(28f * s, 3.0f * s),
                 )
-                drawRect(
-                    color = Color(0xFFBE123C).copy(alpha = 0.45f),
-                    topLeft = Offset(px(32f), py(35.5f)),
-                    size = Size(14f * s, 3.0f * s),
+                // Continuous soft vertical specular highlight along the lit left curve of the body
+                drawOval(
+                    color = Color.White.copy(alpha = 0.42f),
+                    topLeft = Offset(px(25.0f), py(19.6f)),
+                    size = Size(3.2f * s, 14.5f * s),
                 )
+                // Subtle cool right-edge Fresnel rim bounce light
+                drawOval(
+                    color = Color(0xFF7DD3FC).copy(alpha = 0.22f),
+                    topLeft = Offset(px(38.6f), py(20.0f)),
+                    size = Size(2.4f * s, 18.5f * s),
+                )
+                // Soft warm ambient bounce along bottom tail edge when thruster fires
+                if (pct >= 35f || isLaunching) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color(0x55FB923C)),
+                            startY = py(40f),
+                            endY = py(46f),
+                        ),
+                        topLeft = Offset(px(21f), py(40f)),
+                        size = Size(22f * s, 6f * s),
+                    )
+                }
             }
 
-            drawPath(geometry.centerFin, color = Color(0xFFF43F5E))
-            drawPath(geometry.nozzle, color = Color(0xFF475569))
-            drawPath(geometry.nozzleRight, color = Color(0xFF334155))
+            // Sculpted center tail fin with subtle left specular ridge
+            drawPath(geometry.centerFin, brush = geometry.centerFinBrush)
+            drawLine(
+                color = Color.White.copy(alpha = 0.32f),
+                start = Offset(px(31.4f), py(39.4f)),
+                end = Offset(px(31.2f), py(45.6f)),
+                strokeWidth = 0.8f * s,
+            )
 
-            drawCircle(color = Color(0xFFCBD5E1), radius = 6f * s, center = Offset(px(32f), py(28.5f)))
-            drawCircle(color = Color(0xFF0EA5E9), radius = 4.3f * s, center = Offset(px(32f), py(28.5f)))
-            drawCircle(color = Color(0xFFE0F2FE), radius = 1.4f * s, center = Offset(px(30.6f), py(27.1f)))
+            // 3D metallic exhaust nozzle with warm inner rim reflection
+            drawPath(geometry.nozzle, brush = geometry.nozzle3dBrush)
+            drawLine(
+                color = if (pct >= 35f || isLaunching) Color(0xAAFB923C) else Color(0x44FFFFFF),
+                start = Offset(px(25.4f), py(50.2f)),
+                end = Offset(px(38.6f), py(50.2f)),
+                strokeWidth = 1.0f * s,
+            )
+
+            // 3D beveled metallic porthole bezel + glossy dome glass + curved glint
+            val winCenter = Offset(px(32f), py(28.5f))
+            drawCircle(color = Color(0x550F172A), radius = 6.5f * s, center = Offset(px(32.5f), py(29.1f)))
+            drawCircle(brush = geometry.bezel3dBrush, radius = 6.1f * s, center = winCenter)
+            drawCircle(brush = geometry.portholeGlassBrush, radius = 4.5f * s, center = winCenter)
+            drawOval(
+                color = Color.White.copy(alpha = 0.72f),
+                topLeft = Offset(px(29.0f), py(25.4f)),
+                size = Size(3.6f * s, 2.0f * s),
+            )
+            drawCircle(
+                color = Color(0xFFE0F2FE).copy(alpha = 0.92f),
+                radius = 1.05f * s,
+                center = Offset(px(30.4f), py(26.8f)),
+            )
         }
     }
 

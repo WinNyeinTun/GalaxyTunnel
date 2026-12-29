@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -64,8 +65,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -110,6 +114,7 @@ import androidx.core.content.ContextCompat
 import com.example.ui.theme.GalaxyTheme
 import com.example.ui.theme.SpaceGroteskFontFamily
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -599,19 +604,109 @@ fun LiquidGlassPowerOrb(
         remember { mutableStateOf(0.5f) }
     }
 
+    // Parked at upper-right ~2 o'clock along the -9° tilted equatorial ring (front pass, clear of planet rim)
+    val rocketRestPhase = 0.28f
+    val lapProgress = remember { Animatable(0f) }
+    val trailAlphaAnim = remember { Animatable(0f) }
+    val flameAnim = remember { Animatable(if (isConnected) 0.24f else 0f) }
+    var wasConnected by remember { mutableStateOf(isConnected) }
+
+    LaunchedEffect(isConnected, isConnecting, isResumed) {
+        val justConnected = isConnected && !wasConnected
+        wasConnected = isConnected
+        when {
+            justConnected && isResumed -> {
+                // Launch one crisp, fast celebratory lap around the glass planet
+                lapProgress.snapTo(0f)
+                trailAlphaAnim.snapTo(0.96f)
+                flameAnim.snapTo(1.0f)
+                lapProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 1550,
+                        easing = CubicBezierEasing(0.32f, 0f, 0.18f, 1f),
+                    ),
+                )
+                // Dock cleanly at 2 o'clock and let the white contrail dissolve gently
+                flameAnim.animateTo(0.24f, animationSpec = tween(320))
+                trailAlphaAnim.animateTo(0f, animationSpec = tween(720, easing = FastOutSlowInEasing))
+                lapProgress.snapTo(0f)
+            }
+            isConnecting -> {
+                lapProgress.snapTo(0f)
+                flameAnim.animateTo(0.78f, animationSpec = tween(220))
+                trailAlphaAnim.animateTo(0.22f, animationSpec = tween(260))
+            }
+            isConnected -> {
+                lapProgress.snapTo(0f)
+                flameAnim.animateTo(0.24f, animationSpec = tween(260))
+                trailAlphaAnim.animateTo(0f, animationSpec = tween(300))
+            }
+            else -> {
+                lapProgress.snapTo(0f)
+                flameAnim.animateTo(0f, animationSpec = tween(220))
+                trailAlphaAnim.animateTo(0f, animationSpec = tween(260))
+            }
+        }
+    }
+
+    // Subtle engine-spool flicker & vibration ONLY while connecting or mid-launch
+    val flickerActive = isResumed && (isConnecting || lapProgress.isRunning)
+    val rocketFlickerState: State<Float> = if (flickerActive) {
+        val rocketInfinite = rememberInfiniteTransition(label = "orb_rocket_flicker")
+        rocketInfinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 420, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "orb_rocket_flicker_phase",
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+
+    val noseAccent by animateColorAsState(
+        targetValue = when {
+            blockedOffline -> Color(0xFFFB923C)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xFF34D399)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xFFFBBF24)
+            else -> Color(0xFF38BDF8)
+        },
+        animationSpec = tween(400),
+        label = "rocket_nose_accent",
+    )
+
+    val flameOuterColor by animateColorAsState(
+        targetValue = when {
+            blockedOffline -> Color(0x99F97316)
+            vpnState == VpnConnectionState.CONNECTED -> Color(0xCC22D3EE)
+            vpnState == VpnConnectionState.CONNECTING -> Color(0xDDF97316)
+            else -> Color(0xBB38BDF8)
+        },
+        animationSpec = tween(400),
+        label = "rocket_flame_outer",
+    )
+
+    val planetSize = 116.dp
+    val orbitTiltDeg = -9f
+
+    // 192x148dp orbital stage so the 3D rocket clears the 116dp glass planet cleanly on left & right
     Box(
         modifier = modifier
-            .size(144.dp)
+            .width(192.dp)
+            .height(148.dp)
             .graphicsLayer { translationX = shakeOffsetDp.value.dp.toPx() },
         contentAlignment = Alignment.Center,
     ) {
-        // Ambient radial aura behind orb (cached static brush per color state)
+        // Ambient radial planet aura
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .size(168.dp)
                 .drawWithCache {
                     val centerOffset = Offset(size.width / 2f, size.height / 2f)
-                    val radius = size.minDimension * 0.52f
+                    val radius = size.minDimension * 0.50f
                     val glowBrush = Brush.radialGradient(
                         colors = listOf(outerGlowColor, Color.Transparent),
                         center = centerOffset,
@@ -627,12 +722,12 @@ fun LiquidGlassPowerOrb(
                 },
         )
 
-        // Expanding emerald pulse ring when connected (uses GPU graphicsLayer, zero recomposition)
+        // Expanding emerald pulse ring when connected (GPU graphicsLayer, zero recomposition)
         if (isConnected && isResumed) {
             val pulseInfinite = rememberInfiniteTransition(label = "orb_connected_pulse")
             val pulseScaleState = pulseInfinite.animateFloat(
                 initialValue = 0.90f,
-                targetValue = 1.38f,
+                targetValue = 1.36f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(2400, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Restart,
@@ -640,7 +735,7 @@ fun LiquidGlassPowerOrb(
                 label = "orb_pulse_scale",
             )
             val pulseAlphaState = pulseInfinite.animateFloat(
-                initialValue = 0.50f,
+                initialValue = 0.45f,
                 targetValue = 0f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(2400, easing = FastOutSlowInEasing),
@@ -650,7 +745,7 @@ fun LiquidGlassPowerOrb(
             )
             Box(
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(planetSize)
                     .graphicsLayer {
                         val s = pulseScaleState.value
                         scaleX = s
@@ -658,14 +753,44 @@ fun LiquidGlassPowerOrb(
                         alpha = pulseAlphaState.value
                     }
                     .clip(CircleShape)
-                    .background(GalaxyEmeraldLight.copy(alpha = 0.24f)),
+                    .background(GalaxyEmeraldLight.copy(alpha = 0.22f)),
             )
         }
 
-        // Main 96dp Crystal Glass Sphere Button
+        // PASS 1 (BEHIND PLANET): Back arc of thin white smoke trail + rocket when behind globe
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rx = 80.dp.toPx()
+            val ry = 19.dp.toPx()
+            val progress = lapProgress.value
+            val twoPi = (2.0 * PI).toFloat()
+            val rPhase = rocketRestPhase - progress * twoPi
+            val dynamicTrailArc = if (progress > 0f && progress < 1f) {
+                minOf(2.35f, progress * twoPi)
+            } else {
+                if (isConnecting) 0.36f else 1.85f
+            }
+            val padJitter = if (isConnecting && isResumed) sin(rocketFlickerState.value * 3f) * 0.9.dp.toPx() else 0f
+            drawOrbitLayer(
+                phase = rPhase,
+                rx = rx,
+                ry = ry,
+                tiltDeg = orbitTiltDeg,
+                isFrontPass = false,
+                noseColor = noseAccent,
+                flameOuter = flameOuterColor,
+                orbitDirection = -1f,
+                trailArc = dynamicTrailArc,
+                trailAlpha = trailAlphaAnim.value,
+                flameIntensity = flameAnim.value,
+                flickerPhase = rocketFlickerState.value + progress * 14f,
+                padJitterPx = padJitter,
+            )
+        }
+
+        // Main 116dp Upgraded Liquid Glass Planet Sphere Button
         Box(
             modifier = Modifier
-                .size(96.dp)
+                .size(planetSize)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
@@ -680,34 +805,34 @@ fun LiquidGlassPowerOrb(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Swirling colored fluid layers (GPU-friendly SrcOver gradients, zero BlendMode.Screen stall)
+            // Deep multi-layer liquid glass aurora + specular reflections
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 val r = size.minDimension / 2f
                 val orbitPhase = orbitPhaseState.value
 
-                // Deep cosmic glass dome base
+                // Deep cosmic glass core with rich radial depth
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xE01C263E), Color(0xF5080C18)),
-                        center = Offset(w * 0.35f, h * 0.22f),
-                        radius = w * 0.95f,
+                        colors = listOf(Color(0xF0243354), Color(0xFA0C1324), Color(0xFF050811)),
+                        center = Offset(w * 0.34f, h * 0.24f),
+                        radius = w * 0.92f,
                     ),
                     radius = r,
                     center = center,
                 )
 
                 val blobAlpha = when {
-                    blockedOffline -> 0.36f
-                    isConnected || isConnecting -> 0.80f
-                    else -> 0.68f
+                    blockedOffline -> 0.40f
+                    isConnected || isConnecting -> 0.86f
+                    else -> 0.72f
                 }
 
-                // Swirling Fluid Blob 1
+                // Swirling Liquid Aurora Blob 1
                 val c1 = Offset(
-                    x = w * (0.34f + 0.26f * cos(orbitPhase)),
-                    y = h * (0.34f + 0.22f * sin(orbitPhase)),
+                    x = w * (0.32f + 0.27f * cos(orbitPhase)),
+                    y = h * (0.32f + 0.24f * sin(orbitPhase)),
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -717,98 +842,151 @@ fun LiquidGlassPowerOrb(
                             Color.Transparent,
                         ),
                         center = c1,
-                        radius = w * 0.56f,
+                        radius = w * 0.58f,
                     ),
                     center = c1,
-                    radius = w * 0.56f,
+                    radius = w * 0.58f,
                 )
 
-                // Swirling Fluid Blob 2 (counter-orbit)
+                // Swirling Liquid Aurora Blob 2 (counter-orbit)
                 val c2 = Offset(
-                    x = w * (0.68f + 0.24f * cos(-orbitPhase * 0.88f + 1.1f)),
-                    y = h * (0.66f + 0.24f * sin(-orbitPhase * 0.88f + 1.1f)),
+                    x = w * (0.68f + 0.25f * cos(-orbitPhase * 0.9f + 1.2f)),
+                    y = h * (0.66f + 0.24f * sin(-orbitPhase * 0.9f + 1.2f)),
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            blob2Inner.copy(alpha = blobAlpha * 0.90f),
-                            blob2Mid.copy(alpha = blobAlpha * 0.58f),
+                            blob2Inner.copy(alpha = blobAlpha * 0.92f),
+                            blob2Mid.copy(alpha = blobAlpha * 0.56f),
                             Color.Transparent,
                         ),
                         center = c2,
-                        radius = w * 0.54f,
+                        radius = w * 0.56f,
                     ),
                     center = c2,
-                    radius = w * 0.54f,
+                    radius = w * 0.56f,
                 )
 
-                // Swirling Fluid Blob 3 (soft accent drift)
+                // Swirling Liquid Aurora Blob 3 (bright inner liquid core drift)
                 val c3 = Offset(
-                    x = w * (0.50f + 0.14f * sin(orbitPhase * 1.2f)),
-                    y = h * (0.50f + 0.18f * cos(orbitPhase * 1.2f)),
+                    x = w * (0.50f + 0.16f * sin(orbitPhase * 1.3f)),
+                    y = h * (0.48f + 0.19f * cos(orbitPhase * 1.3f)),
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            blob3Inner.copy(alpha = blobAlpha * 0.60f),
-                            blob3Mid.copy(alpha = blobAlpha * 0.40f),
+                            blob3Inner.copy(alpha = blobAlpha * 0.68f),
+                            blob3Mid.copy(alpha = blobAlpha * 0.42f),
                             Color.Transparent,
                         ),
                         center = c3,
-                        radius = w * 0.42f,
+                        radius = w * 0.44f,
                     ),
                     center = c3,
-                    radius = w * 0.42f,
+                    radius = w * 0.44f,
                 )
 
-                // Top glossy crystal dome specular reflection (::after)
+                // Subtle rotating translucent liquid sheen wave across center
+                rotate(degrees = 26f, pivot = center) {
+                    val shift = 0.08f * sin(orbitPhase * 0.8f)
+                    drawOval(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.11f),
+                                Color.Transparent,
+                            ),
+                            start = Offset(w * (0.1f + shift), 0f),
+                            end = Offset(w * (0.9f + shift), h),
+                        ),
+                        topLeft = Offset(-w * 0.1f, h * (0.26f + shift * 0.6f)),
+                        size = Size(w * 1.2f, h * 0.34f),
+                    )
+                }
+
+                // Broad top crystal dome reflection
                 drawOval(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.48f),
-                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.54f),
+                            Color.White.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
                         startY = 4.dp.toPx(),
-                        endY = h * 0.46f,
+                        endY = h * 0.44f,
                     ),
-                    topLeft = Offset(w * 0.16f, 4.dp.toPx()),
-                    size = Size(w * 0.68f, h * 0.40f),
+                    topLeft = Offset(w * 0.14f, 4.dp.toPx()),
+                    size = Size(w * 0.72f, h * 0.40f),
                 )
 
-                // Subtle bottom caustic light inside glass sphere (::before)
+                // Razor-sharp curved upper-left liquid glass highlight crescent
+                drawArc(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.78f),
+                            Color.White.copy(alpha = 0.08f),
+                        ),
+                        start = Offset(w * 0.18f, h * 0.10f),
+                        end = Offset(w * 0.72f, h * 0.34f),
+                    ),
+                    startAngle = 202f,
+                    sweepAngle = 72f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.10f, h * 0.09f),
+                    size = Size(w * 0.80f, h * 0.80f),
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+
+                // Luminous bottom internal caustic reflection
                 drawOval(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.22f),
+                            blob1Inner.copy(alpha = 0.30f),
+                            Color.White.copy(alpha = 0.24f),
                             Color.Transparent,
                         ),
-                        center = Offset(w * 0.5f, h * 0.86f),
-                        radius = w * 0.30f,
+                        center = Offset(w * 0.5f, h * 0.87f),
+                        radius = w * 0.34f,
                     ),
-                    topLeft = Offset(w * 0.22f, h * 0.74f),
-                    size = Size(w * 0.56f, h * 0.22f),
+                    topLeft = Offset(w * 0.18f, h * 0.72f),
+                    size = Size(w * 0.64f, h * 0.24f),
+                )
+
+                // Crisp inner Fresnel glass rim glow
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.38f),
+                            Color.Transparent,
+                            blob1Inner.copy(alpha = 0.32f),
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(w, h),
+                    ),
+                    radius = r - 2.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 2.6.dp.toPx()),
                 )
             }
 
             // Foreground crisp icon + concise status label
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
             ) {
                 if (isConnecting) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(26.dp),
-                        strokeWidth = 2.6.dp,
+                        modifier = Modifier.size(30.dp),
+                        strokeWidth = 2.8.dp,
                         color = Color.White,
                     )
                 } else {
                     Icon(
                         imageVector = if (isConnected) Icons.Filled.VerifiedUser else Icons.Filled.PowerSettingsNew,
                         contentDescription = stringResource(R.string.cd_vpn_power),
-                        tint = Color.White.copy(alpha = 0.94f),
-                        modifier = Modifier.size(28.dp),
+                        tint = Color.White.copy(alpha = 0.96f),
+                        modifier = Modifier.size(33.dp),
                     )
                 }
 
@@ -818,14 +996,14 @@ fun LiquidGlassPowerOrb(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     style = TextStyle(
-                        color = Color.White.copy(alpha = 0.90f),
-                        fontSize = 9.5.sp,
-                        lineHeight = 12.sp,
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp,
+                        letterSpacing = 0.5.sp,
                         platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                         shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.55f),
+                            color = Color.Black.copy(alpha = 0.58f),
                             offset = Offset(0f, 1.5f),
                             blurRadius = 4f,
                         ),
@@ -833,6 +1011,283 @@ fun LiquidGlassPowerOrb(
                 )
             }
         }
+
+        // PASS 2 (IN FRONT OF PLANET): Front arc of thin white smoke trail + rocket passing in front
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rx = 80.dp.toPx()
+            val ry = 19.dp.toPx()
+            val progress = lapProgress.value
+            val twoPi = (2.0 * PI).toFloat()
+            val rPhase = rocketRestPhase - progress * twoPi
+            val dynamicTrailArc = if (progress > 0f && progress < 1f) {
+                minOf(2.35f, progress * twoPi)
+            } else {
+                if (isConnecting) 0.36f else 1.85f
+            }
+            val padJitter = if (isConnecting && isResumed) sin(rocketFlickerState.value * 3f) * 0.9.dp.toPx() else 0f
+            drawOrbitLayer(
+                phase = rPhase,
+                rx = rx,
+                ry = ry,
+                tiltDeg = orbitTiltDeg,
+                isFrontPass = true,
+                noseColor = noseAccent,
+                flameOuter = flameOuterColor,
+                orbitDirection = -1f,
+                trailArc = dynamicTrailArc,
+                trailAlpha = trailAlphaAnim.value,
+                flameIntensity = flameAnim.value,
+                flickerPhase = rocketFlickerState.value + progress * 14f,
+                padJitterPx = padJitter,
+            )
+        }
+    }
+}
+
+/**
+ * Draws either the back pass (behind the glass planet) or the front pass (in front of it)
+ * of the 90°-equatorial thin white smoke trail and the tilted 3D miniature rocket.
+ */
+private fun DrawScope.drawOrbitLayer(
+    phase: Float,
+    rx: Float,
+    ry: Float,
+    tiltDeg: Float,
+    isFrontPass: Boolean,
+    noseColor: Color,
+    flameOuter: Color,
+    orbitDirection: Float,
+    trailArc: Float,
+    trailAlpha: Float,
+    flameIntensity: Float,
+    flickerPhase: Float,
+    padJitterPx: Float,
+) {
+    rotate(degrees = tiltDeg, pivot = center) {
+        val cx = center.x
+        val cy = center.y
+
+        // 1. Subtle ultra-thin white orbital guide ring (gives crisp 90° Saturn-ring silhouette)
+        val guideSteps = 64
+        for (i in 0 until guideSteps) {
+            val a0 = (i.toFloat() / guideSteps) * (2f * PI.toFloat())
+            val a1 = ((i + 1).toFloat() / guideSteps) * (2f * PI.toFloat())
+            val midSin = sin((a0 + a1) * 0.5f)
+            if (isFrontPass && midSin < 0f) continue
+            if (!isFrontPass && midSin >= 0f) continue
+            val guideAlpha = if (isFrontPass) 0.14f else 0.07f
+            drawLine(
+                color = Color.White.copy(alpha = guideAlpha),
+                start = Offset(cx + rx * cos(a0), cy + ry * sin(a0)),
+                end = Offset(cx + rx * cos(a1), cy + ry * sin(a1)),
+                strokeWidth = (if (isFrontPass) 0.95f else 0.7f).dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+
+        // 2. Dynamic tapering thin white smoke/contrail ribbon behind the rocket
+        if (trailAlpha > 0.01f && trailArc > 0.02f) {
+            val trailSegments = 34
+            for (i in 0 until trailSegments) {
+                val t0 = i.toFloat() / trailSegments        // 0 = oldest tail, 1 = right behind flame
+                val t1 = (i + 1).toFloat() / trailSegments
+                val a0 = phase - orbitDirection * trailArc * (1f - t0)
+                val a1 = phase - orbitDirection * trailArc * (1f - t1)
+                val midSin = sin((a0 + a1) * 0.5f)
+                if (isFrontPass && midSin < 0f) continue
+                if (!isFrontPass && midSin >= 0f) continue
+
+                val depthScale = if (isFrontPass) 1f else 0.62f
+                val alpha = (t1 * t1 * 0.80f) * depthScale * trailAlpha
+                val strokeW = (0.55f + 2.45f * t1).dp.toPx() * (if (isFrontPass) 1f else 0.78f)
+                drawLine(
+                    color = Color.White.copy(alpha = alpha),
+                    start = Offset(cx + rx * cos(a0), cy + ry * sin(a0)),
+                    end = Offset(cx + rx * cos(a1), cy + ry * sin(a1)),
+                    strokeWidth = strokeW,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+
+        // 3. Draw the 3D miniature rocket ONLY on its current depth pass (back vs front occlusion)
+        val rocketSin = sin(phase)
+        val isRocketInFront = rocketSin >= 0f
+        if (isRocketInFront == isFrontPass) {
+            val rocketX = cx + rx * cos(phase)
+            val rocketY = cy + ry * rocketSin + padJitterPx
+            val dx = -rx * rocketSin * orbitDirection
+            val dy = ry * cos(phase) * orbitDirection
+            val tangentDeg = atan2(dy, dx) * (180f / PI.toFloat())
+            val depth = (rocketSin + 1f) * 0.5f // 0 = far back, 1 = closest front
+            val perspectiveScale = 0.70f + 0.44f * depth
+            val rocketAlpha = 0.66f + 0.34f * depth
+
+            draw3dOrbitRocket(
+                position = Offset(rocketX, rocketY),
+                rotationDeg = tangentDeg,
+                scale = perspectiveScale,
+                alpha = rocketAlpha,
+                noseColor = noseColor,
+                flameOuter = flameOuter,
+                flickerPhase = flickerPhase,
+                flameIntensity = flameIntensity,
+            )
+        }
+    }
+}
+
+/**
+ * Draws a crisp 3D-shaded miniature rocket pointing along +X (so rotating by orbit tangent
+ * banks it sideways at 90° smoothly around the planet).
+ */
+private fun DrawScope.draw3dOrbitRocket(
+    position: Offset,
+    rotationDeg: Float,
+    scale: Float,
+    alpha: Float,
+    noseColor: Color,
+    flameOuter: Color,
+    flickerPhase: Float,
+    flameIntensity: Float,
+) {
+    val bodyLen = 18.dp.toPx()
+    val bodyHalfH = 4.0.dp.toPx()
+    val noseLen = 7.5.dp.toPx()
+    val flicker = 0.86f + 0.26f * sin(flickerPhase)
+    val flameLen = (4.dp.toPx() + 11.dp.toPx() * flameIntensity) * flicker
+
+    withTransform({
+        translate(left = position.x, top = position.y)
+        rotate(degrees = rotationDeg, pivot = Offset.Zero)
+        scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+    }) {
+        // Exhaust thruster flame glow (only visible while igniting, launching, or faint connected idle)
+        if (flameIntensity > 0.02f) {
+            val outerFlame = Path().apply {
+                moveTo(-bodyLen * 0.52f, -bodyHalfH * 0.62f)
+                quadraticTo(
+                    -bodyLen * 0.52f - flameLen * 0.55f,
+                    0f,
+                    -bodyLen * 0.52f - flameLen,
+                    0f,
+                )
+                quadraticTo(
+                    -bodyLen * 0.52f - flameLen * 0.55f,
+                    0f,
+                    -bodyLen * 0.52f,
+                    bodyHalfH * 0.62f,
+                )
+                close()
+            }
+            drawPath(
+                path = outerFlame,
+                color = flameOuter.copy(alpha = flameOuter.alpha * alpha * flameIntensity),
+            )
+
+            val innerFlame = Path().apply {
+                moveTo(-bodyLen * 0.52f, -bodyHalfH * 0.34f)
+                lineTo(-bodyLen * 0.52f - flameLen * 0.58f, 0f)
+                lineTo(-bodyLen * 0.52f, bodyHalfH * 0.34f)
+                close()
+            }
+            drawPath(
+                path = innerFlame,
+                color = Color.White.copy(alpha = 0.94f * alpha * flameIntensity),
+            )
+        }
+
+        // Top & bottom swept fins (slightly darker for 3D depth)
+        val topFin = Path().apply {
+            moveTo(-bodyLen * 0.42f, -bodyHalfH * 0.78f)
+            lineTo(-bodyLen * 0.58f, -bodyHalfH * 1.9f)
+            lineTo(-bodyLen * 0.14f, -bodyHalfH * 0.85f)
+            close()
+        }
+        val bottomFin = Path().apply {
+            moveTo(-bodyLen * 0.42f, bodyHalfH * 0.78f)
+            lineTo(-bodyLen * 0.58f, bodyHalfH * 1.9f)
+            lineTo(-bodyLen * 0.14f, bodyHalfH * 0.85f)
+            close()
+        }
+        drawPath(topFin, color = noseColor.copy(alpha = 0.92f * alpha))
+        drawPath(bottomFin, color = noseColor.copy(alpha = 0.68f * alpha))
+
+        // Engine nozzle cap
+        drawRect(
+            color = Color(0xFF475569).copy(alpha = alpha),
+            topLeft = Offset(-bodyLen * 0.55f, -bodyHalfH * 0.55f),
+            size = Size(3.2.dp.toPx(), bodyHalfH * 1.1f),
+        )
+
+        // 3D cylindrical fuselage (bright highlight top -> cool slate shadow bottom)
+        val hullPath = Path().apply {
+            moveTo(-bodyLen * 0.48f, -bodyHalfH * 0.86f)
+            quadraticTo(0f, -bodyHalfH * 1.18f, bodyLen * 0.30f, -bodyHalfH * 0.82f)
+            lineTo(bodyLen * 0.30f, bodyHalfH * 0.82f)
+            quadraticTo(0f, bodyHalfH * 1.18f, -bodyLen * 0.48f, bodyHalfH * 0.86f)
+            close()
+        }
+        drawPath(
+            path = hullPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFFFFFFFF).copy(alpha = alpha),
+                    Color(0xFFE2E8F0).copy(alpha = alpha),
+                    Color(0xFF64748B).copy(alpha = alpha),
+                ),
+                startY = -bodyHalfH * 1.1f,
+                endY = bodyHalfH * 1.1f,
+            ),
+        )
+
+        // Pointed 3D nose cone
+        val nosePath = Path().apply {
+            moveTo(bodyLen * 0.28f, -bodyHalfH * 0.84f)
+            quadraticTo(
+                bodyLen * 0.30f + noseLen * 0.52f,
+                -bodyHalfH * 0.46f,
+                bodyLen * 0.30f + noseLen,
+                0f,
+            )
+            quadraticTo(
+                bodyLen * 0.30f + noseLen * 0.52f,
+                bodyHalfH * 0.46f,
+                bodyLen * 0.28f,
+                bodyHalfH * 0.84f,
+            )
+            close()
+        }
+        drawPath(
+            path = nosePath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.55f * alpha),
+                    noseColor.copy(alpha = alpha),
+                    Color(0xFF0F172A).copy(alpha = 0.35f * alpha),
+                ),
+                startY = -bodyHalfH,
+                endY = bodyHalfH,
+            ),
+        )
+
+        // Tiny glossy porthole window
+        val windowCenter = Offset(bodyLen * 0.04f, -bodyHalfH * 0.06f)
+        drawCircle(
+            color = Color(0xFF0F172A).copy(alpha = 0.85f * alpha),
+            radius = 2.0.dp.toPx(),
+            center = windowCenter,
+        )
+        drawCircle(
+            color = Color(0xFF38BDF8).copy(alpha = 0.85f * alpha),
+            radius = 1.25.dp.toPx(),
+            center = windowCenter,
+        )
+        drawCircle(
+            color = Color.White.copy(alpha = 0.9f * alpha),
+            radius = 0.45.dp.toPx(),
+            center = Offset(windowCenter.x - 0.35.dp.toPx(), windowCenter.y - 0.35.dp.toPx()),
+        )
     }
 }
 
