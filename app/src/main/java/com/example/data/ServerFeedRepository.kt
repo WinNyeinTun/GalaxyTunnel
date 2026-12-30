@@ -284,6 +284,6 @@ class ServerFeedRepository(private val context: Context) {
 
     companion object {
         const val SERVER_FEED_URL =
-            "https://raw.githubusercontent.com/Galaxy-Tunnel/Galaxy-Server/refs/heads/main/Servers.txt"
+            "https://galaxy-tunnel.github.io/app/servers.txt"
     }
 }
