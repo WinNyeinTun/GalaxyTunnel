@@ -60,47 +60,59 @@ class ServerFeedRepository(private val context: Context) {
         isStartup: Boolean,
         onProgress: (Float) -> Unit = {},
     ): Result<List<ServerNode>> = withContext(Dispatchers.IO) {
-        try {
-            val client = if (isStartup) startupClient else manualClient
-            val request = Request.Builder()
-                .url("$SERVER_FEED_URL?t=${System.currentTimeMillis()}")
-                .header("Cache-Control", "no-cache")
-                .build()
+        val client = if (isStartup) startupClient else manualClient
+        var lastError: Exception? = null
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
-                }
-                val body = response.body
-                    ?: return@withContext Result.failure(IllegalStateException("Empty server feed"))
+        for (feedUrl in SERVER_FEED_URLS) {
+            try {
+                val request = Request.Builder()
+                    .url("$feedUrl?t=${System.currentTimeMillis()}")
+                    .header("Cache-Control", "no-cache")
+                    .build()
 
-                val totalBytes = body.contentLength()
-                val inputStream = body.byteStream()
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(2048)
-                var received = 0L
-
-                while (true) {
-                    val count = inputStream.read(buffer)
-                    if (count == -1) break
-                    output.write(buffer, 0, count)
-                    received += count
-                    val ratio = if (totalBytes > 0L) {
-                        (received.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        (received.toFloat() / 4096f).coerceIn(0f, 0.9f)
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("HTTP ${response.code}")
                     }
-                    onProgress(ratio)
-                }
-                onProgress(1f)
+                    val body = response.body
+                        ?: throw IllegalStateException("Empty server feed")
 
-                val rawText = output.toString(StandardCharsets.UTF_8.name())
-                val parsed = parseServerFeedText(rawText)
-                Result.success(parsed)
+                    val totalBytes = body.contentLength()
+                    val inputStream = body.byteStream()
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(2048)
+                    var received = 0L
+
+                    while (true) {
+                        val count = inputStream.read(buffer)
+                        if (count == -1) break
+                        received += count
+                        if (received > MAX_FEED_BYTES) {
+                            throw IllegalStateException("Server feed too large")
+                        }
+                        output.write(buffer, 0, count)
+                        val ratio = if (totalBytes > 0L) {
+                            (received.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            (received.toFloat() / 4096f).coerceIn(0f, 0.9f)
+                        }
+                        onProgress(ratio)
+                    }
+
+                    val rawText = output.toString(StandardCharsets.UTF_8.name())
+                    val parsed = parseServerFeedText(rawText)
+                    if (parsed.isEmpty()) {
+                        throw IllegalStateException("No servers found in feed")
+                    }
+                    onProgress(1f)
+                    return@withContext Result.success(parsed)
+                }
+            } catch (e: Exception) {
+                lastError = e
             }
-        } catch (e: Exception) {
-            Result.failure(e)
         }
+
+        Result.failure(lastError ?: IllegalStateException("Unable to fetch server feed"))
     }
 
     suspend fun fetchSubscriptionText(url: String): Result<String> = withContext(Dispatchers.IO) {
@@ -285,5 +297,9 @@ class ServerFeedRepository(private val context: Context) {
     companion object {
         const val SERVER_FEED_URL =
             "https://galaxy-tunnel.github.io/app/servers.txt"
+        const val SERVER_FEED_FALLBACK_URL =
+            "https://raw.githubusercontent.com/Galaxy-Tunnel/app/refs/heads/main/servers.txt"
+        val SERVER_FEED_URLS = listOf(SERVER_FEED_URL, SERVER_FEED_FALLBACK_URL)
+        private const val MAX_FEED_BYTES = 2 * 1024 * 1024L
     }
 }
